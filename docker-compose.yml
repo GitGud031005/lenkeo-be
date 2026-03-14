@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  # Tên dịch vụ database của chúng ta
+  postgres:
+    image: postgres:16 # Dùng bản Postgres 16 ổn định
+    container_name: lenkeo_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: phuc         # Tài khoản (Khớp với file .env)
+      POSTGRES_PASSWORD: Nguyenhuuphuc03102005       # Mật khẩu (Khớp với file .env)
+      POSTGRES_DB: lenkeo_db        # Tên Database
+    ports:
+      - "5432:5432" # Mở cổng 5432 cho máy tính của bạn kết nối vào
+    volumes:
+      - postgres_data:/var/lib/postgresql/data # Lưu lại data để tắt máy không bị mất
+
+volumes:
+  postgres_data:
