@@ -4,11 +4,35 @@
 // Get a free hosted Postgres database in seconds: `npx create-db`
 
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider = "prisma-client-js"
+  // output   = "../generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
 }
 
+// Bảng User
+model User {
+  id        String   @id @default(uuid())
+  phone     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+
+  // Một User có thể tạo nhiều Kèo (MatchSession)
+  matches   MatchSession[]
+}
+
+// Bảng Kèo đấu
+model MatchSession {
+  id          String   @id @default(uuid())
+  title       String
+  sportType   String
+  location    String
+  startTime   DateTime
+  hostId      String   // ID của người tạo kèo
+  createdAt   DateTime @default(now())
+
+  // Liên kết HostId này với bảng User
+  host        User     @relation(fields: [hostId], references: [id])
+}

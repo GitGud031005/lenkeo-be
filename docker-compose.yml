@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # Tên dịch vụ database của chúng ta
   postgres:
