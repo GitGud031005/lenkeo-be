@@ -1,17 +1,52 @@
+version: '3.8'
+
 services:
-  # Tên dịch vụ database của chúng ta
-  postgres:
-    image: postgres:16 # Dùng bản Postgres 16 ổn định
-    container_name: lenkeo_postgres
+  # 1. DATABASE
+  postgres-db:
+    image: postgres:15-alpine
+    container_name: lenkeo-db-local
     restart: always
     environment:
-      POSTGRES_USER: phuc         # Tài khoản (Khớp với file .env)
-      POSTGRES_PASSWORD: Nguyenhuuphuc03102005       # Mật khẩu (Khớp với file .env)
-      POSTGRES_DB: lenkeo_db        # Tên Database
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: postgres
     ports:
-      - "5432:5432" # Mở cổng 5432 cho máy tính của bạn kết nối vào
+      - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data # Lưu lại data để tắt máy không bị mất
+      - ./docker_data/db:/var/lib/postgresql/data # Lưu data vào thư mục docker_data/db
 
-volumes:
-  postgres_data:
+  # 2. STORAGE (MINIO)
+  minio-storage:
+    image: quay.io/minio/minio:latest
+    container_name: lenkeo-minio-local
+    command: server /data --console-address ":9001"
+    restart: always
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ./docker_data/minio:/data # Lưu ảnh vào thư mục docker_data/minio
+
+  # 3. BACKEND (NESTJS)
+  nestjs-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lenkeo-api-local
+    restart: always
+    ports:
+      - "3001:3001"
+    env_file:
+      - .env # Báo Docker đọc file .env này truyền vào NestJS
+    depends_on:
+      - postgres-db
+      - minio-storage
+    volumes:
+      # KỸ THUẬT HOT-RELOAD: Map thẳng code từ VSCode của bạn vào Container
+      # Bạn gõ code lưu lại -> NestJS trong Docker tự restart ngay lập tức!
+      - .:/usr/src/app
+      # Trừ thư mục node_modules ra để không bị xung đột môi trường Windows/Mac vs Linux
+      - /usr/src/app/node_modules
