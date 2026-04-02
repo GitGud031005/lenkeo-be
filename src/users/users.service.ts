@@ -9,7 +9,7 @@ export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(createUserDto: CreateUserDto) {
-    return this.prisma.user.create({
+    return this.prisma.client.user.create({
       data: {
         phone: createUserDto.phone,
         name: createUserDto.name,
@@ -18,24 +18,24 @@ export class UsersService {
   }
 
   async findAll() {
-    return this.prisma.user.findMany();
+    return this.prisma.client.user.findMany();
   }
 
   async findOne(id: string) {
-    return this.prisma.user.findUnique({
+    return this.prisma.client.user.findUnique({
       where: { id },
     });
   }
 
   async update(id: string, updateUserDto: UpdateUserDto) {
-    return this.prisma.user.update({
+    return this.prisma.client.user.update({
       where: { id },
       data: updateUserDto,
     });
   }
 
   async remove(id: string) {
-    return this.prisma.user.delete({
+    return this.prisma.client.user.delete({
       where: { id },
     });
   }
