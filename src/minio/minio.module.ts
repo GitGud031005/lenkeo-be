@@ -1,9 +1,38 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
-import * as Minio from 'minio';
+import { S3Client } from '@aws-sdk/client-s3';
 import { minioConfig } from '../common/config';
 import { MINIO_CLIENT, MINIO_PUBLIC_CLIENT } from './minio.constants';
 import { MinioService } from './minio.service';
+
+// NOTE: MinIO is S3-compatible. We use the AWS SDK S3Client pointed at the
+// MinIO endpoint via `endpoint` + `forcePathStyle: true`.
+// Previously used the `minio` npm SDK — commented out below for reference.
+
+// ─── MINIO SDK (old) ──────────────────────────────────────────────────────────
+// import * as Minio from 'minio';
+// useFactory: (config) => new Minio.Client({
+//   endPoint: config.endPoint, port: config.port, useSSL: config.useSSL,
+//   region: config.region, accessKey: config.accessKey, secretKey: config.secretKey,
+// })
+// ──────────────────────────────────────────────────────────────────────────────
+
+function buildS3Client(
+  endpoint: string,
+  port: number,
+  useSSL: boolean,
+  region: string,
+  accessKey: string,
+  secretKey: string,
+): S3Client {
+  const protocol = useSSL ? 'https' : 'http';
+  return new S3Client({
+    endpoint: `${protocol}://${endpoint}:${port}`,
+    region,
+    credentials: { accessKeyId: accessKey, secretAccessKey: secretKey },
+    forcePathStyle: true, // required for MinIO
+  });
+}
 
 @Global()
 @Module({
@@ -11,46 +40,48 @@ import { MinioService } from './minio.service';
     {
       provide: MINIO_CLIENT,
       inject: [minioConfig.KEY],
-      useFactory: (config: ConfigType<typeof minioConfig>) =>
-        new Minio.Client({
-          endPoint: config.endPoint,
-          port: config.port,
-          useSSL: config.useSSL,
-          region: config.region,
-          accessKey: config.accessKey,
-          secretKey: config.secretKey,
-        }),
+      useFactory: (config: ConfigType<typeof minioConfig>): S3Client =>
+        buildS3Client(
+          config.endPoint,
+          config.port,
+          config.useSSL,
+          config.region,
+          config.accessKey,
+          config.secretKey,
+        ),
     },
     {
       provide: MINIO_PUBLIC_CLIENT,
       inject: [minioConfig.KEY],
-      useFactory: (config: ConfigType<typeof minioConfig>): Minio.Client => {
+      useFactory: (config: ConfigType<typeof minioConfig>): S3Client => {
         if (!config.publicEndpoint) {
-          return new Minio.Client({
-            endPoint: config.endPoint,
-            port: config.port,
-            useSSL: config.useSSL,
-            region: config.region,
-            accessKey: config.accessKey,
-            secretKey: config.secretKey,
-          });
+          return buildS3Client(
+            config.endPoint,
+            config.port,
+            config.useSSL,
+            config.region,
+            config.accessKey,
+            config.secretKey,
+          );
         }
-        // format to valid URL
+        // Parse public endpoint — accepts "host:port" or full URL.
         const urlString = config.publicEndpoint.includes('://')
           ? config.publicEndpoint
           : `${config.useSSL ? 'https' : 'http'}://${config.publicEndpoint}`;
-
         const url = new URL(urlString);
-
-        return new Minio.Client({
-          endPoint: url.hostname,
-          // port inference base on SSL
-          port: url.port ? parseInt(url.port, 10) : config.useSSL ? 443 : 80,
-          useSSL: config.useSSL,
-          region: config.region,
-          accessKey: config.accessKey,
-          secretKey: config.secretKey,
-        });
+        const port = url.port
+          ? parseInt(url.port, 10)
+          : config.useSSL
+            ? 443
+            : 80;
+        return buildS3Client(
+          url.hostname,
+          port,
+          config.useSSL,
+          config.region,
+          config.accessKey,
+          config.secretKey,
+        );
       },
     },
     MinioService,

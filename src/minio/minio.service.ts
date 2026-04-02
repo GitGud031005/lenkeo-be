@@ -5,19 +5,35 @@ import {
   Logger,
   OnModuleInit,
 } from '@nestjs/common';
-import * as Minio from 'minio';
+// import * as Minio from 'minio'; // old SDK — replaced by AWS SDK S3Client
+import {
+  S3Client,
+  HeadBucketCommand,
+  CreateBucketCommand,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Readable } from 'stream';
 import { minioConfig } from '../common/config';
 import type { MinioConfig } from '../common/config';
 import { MINIO_CLIENT, MINIO_PUBLIC_CLIENT } from './minio.constants';
+
+// NOTE: MinIO is S3-compatible. All operations use the AWS SDK S3Client.
+// Previously used the `minio` npm SDK — original method bodies are commented
+// in-line below each replaced implementation for reference.
 
 @Injectable()
 export class MinioService implements OnModuleInit {
   private readonly logger = new Logger(MinioService.name);
 
   constructor(
-    @Inject(MINIO_CLIENT) private readonly client: Minio.Client,
-    @Inject(MINIO_PUBLIC_CLIENT) private readonly publicClient: Minio.Client,
+    // @Inject(MINIO_CLIENT) private readonly client: Minio.Client, // old
+    @Inject(MINIO_CLIENT) private readonly client: S3Client,
+    // @Inject(MINIO_PUBLIC_CLIENT) private readonly publicClient: Minio.Client, // old
+    @Inject(MINIO_PUBLIC_CLIENT) private readonly publicClient: S3Client,
     @Inject(minioConfig.KEY) private readonly config: MinioConfig,
   ) {}
 
@@ -28,9 +44,20 @@ export class MinioService implements OnModuleInit {
   private async ensureBucketExists(retries = 10, delayMs = 3000) {
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
-        const exists = await this.client.bucketExists(this.config.bucket);
+        // Old (minio SDK): await this.client.bucketExists(this.config.bucket)
+        let exists = true;
+        try {
+          await this.client.send(
+            new HeadBucketCommand({ Bucket: this.config.bucket }),
+          );
+        } catch {
+          exists = false;
+        }
         if (!exists) {
-          await this.client.makeBucket(this.config.bucket);
+          // Old (minio SDK): await this.client.makeBucket(this.config.bucket)
+          await this.client.send(
+            new CreateBucketCommand({ Bucket: this.config.bucket }),
+          );
           this.logger.log(`Bucket "${this.config.bucket}" created.`);
         } else {
           this.logger.log(`Bucket "${this.config.bucket}" already exists.`);
@@ -68,13 +95,15 @@ export class MinioService implements OnModuleInit {
     contentType = 'application/octet-stream',
   ): Promise<string> {
     try {
-      const metaData = { 'Content-Type': contentType };
-      await this.client.putObject(
-        this.config.bucket,
-        objectName,
-        data,
-        size,
-        metaData,
+      // Old (minio SDK): await this.client.putObject(bucket, objectName, data, size, { 'Content-Type': contentType })
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.config.bucket,
+          Key: objectName,
+          Body: data,
+          ContentLength: size,
+          ContentType: contentType,
+        }),
       );
       this.logger.debug(`File uploaded successfully: ${objectName}`);
       return objectName;
@@ -98,10 +127,11 @@ export class MinioService implements OnModuleInit {
     expiresInSeconds = 3600,
   ): Promise<string> {
     try {
-      const url = await this.publicClient.presignedGetObject(
-        this.config.bucket,
-        objectName,
-        expiresInSeconds,
+      // Old (minio SDK): await this.publicClient.presignedGetObject(bucket, objectName, expiresInSeconds)
+      const url = await getSignedUrl(
+        this.publicClient,
+        new GetObjectCommand({ Bucket: this.config.bucket, Key: objectName }),
+        { expiresIn: expiresInSeconds },
       );
       this.logger.debug(`Presigned GET URL generated for: ${objectName}`);
       return url;
@@ -127,10 +157,11 @@ export class MinioService implements OnModuleInit {
     expiresInSeconds = 600,
   ): Promise<string> {
     try {
-      const url = await this.publicClient.presignedPutObject(
-        this.config.bucket,
-        objectName,
-        expiresInSeconds,
+      // Old (minio SDK): await this.publicClient.presignedPutObject(bucket, objectName, expiresInSeconds)
+      const url = await getSignedUrl(
+        this.publicClient,
+        new PutObjectCommand({ Bucket: this.config.bucket, Key: objectName }),
+        { expiresIn: expiresInSeconds },
       );
       this.logger.debug(`Presigned PUT URL generated for: ${objectName}`);
       return url;
@@ -152,12 +183,15 @@ export class MinioService implements OnModuleInit {
    */
   async download(objectName: string): Promise<Readable> {
     try {
-      const stream = await this.client.getObject(
-        this.config.bucket,
-        objectName,
+      // Old (minio SDK): await this.client.getObject(bucket, objectName)
+      const response = await this.client.send(
+        new GetObjectCommand({ Bucket: this.config.bucket, Key: objectName }),
       );
+      if (!response.Body) {
+        throw new Error('Empty response body');
+      }
       this.logger.debug(`File download started: ${objectName}`);
-      return stream;
+      return response.Body as Readable;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(
@@ -174,7 +208,13 @@ export class MinioService implements OnModuleInit {
    */
   async delete(objectName: string): Promise<void> {
     try {
-      await this.client.removeObject(this.config.bucket, objectName);
+      // Old (minio SDK): await this.client.removeObject(bucket, objectName)
+      await this.client.send(
+        new DeleteObjectCommand({
+          Bucket: this.config.bucket,
+          Key: objectName,
+        }),
+      );
       this.logger.debug(`File deleted successfully: ${objectName}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -196,7 +236,15 @@ export class MinioService implements OnModuleInit {
     }
 
     try {
-      await this.client.removeObjects(this.config.bucket, objectNames);
+      // Old (minio SDK): await this.client.removeObjects(bucket, objectNames)
+      await this.client.send(
+        new DeleteObjectsCommand({
+          Bucket: this.config.bucket,
+          Delete: {
+            Objects: objectNames.map((Key) => ({ Key })),
+          },
+        }),
+      );
       this.logger.debug(`${objectNames.length} file(s) deleted successfully`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
