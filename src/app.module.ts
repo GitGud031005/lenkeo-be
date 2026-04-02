@@ -9,6 +9,7 @@ import {
   nodeEnvConfig,
   redisConfig,
 } from './common/config';
+import { MinioModule } from './minio/minio.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
 
@@ -26,6 +27,7 @@ import { UsersModule } from './users/users.module';
       cache: true,
     }),
     PrismaModule,
+    MinioModule,
     UsersModule,
   ],
   controllers: [AppController],
