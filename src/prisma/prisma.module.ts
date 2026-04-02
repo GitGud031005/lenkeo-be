@@ -3,7 +3,7 @@ import { ConfigType } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { databaseConfig } from '../common/config';
-import { PRISMA_CLIENT } from './prisma.tokens';
+import { PRISMA_CLIENT } from './prisma.constants';
 import { PrismaService } from './prisma.service';
 
 @Global()

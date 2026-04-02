@@ -2,10 +2,8 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import * as Minio from 'minio';
 import { minioConfig } from '../common/config';
+import { MINIO_CLIENT, MINIO_PUBLIC_CLIENT } from './minio.constants';
 import { MinioService } from './minio.service';
-
-export const MINIO_CLIENT = 'MINIO_CLIENT';
-export const MINIO_PUBLIC_CLIENT = 'MINIO_PUBLIC_CLIENT';
 
 @Global()
 @Module({

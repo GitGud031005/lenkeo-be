@@ -6,7 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { PRISMA_CLIENT } from './prisma.tokens';
+import { PRISMA_CLIENT } from './prisma.constants';
 
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {

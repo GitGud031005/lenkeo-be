@@ -9,7 +9,7 @@ import * as Minio from 'minio';
 import { Readable } from 'stream';
 import { minioConfig } from '../common/config';
 import type { MinioConfig } from '../common/config';
-import { MINIO_CLIENT, MINIO_PUBLIC_CLIENT } from './minio.module';
+import { MINIO_CLIENT, MINIO_PUBLIC_CLIENT } from './minio.constants';
 
 @Injectable()
 export class MinioService implements OnModuleInit {
