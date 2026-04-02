@@ -27,6 +27,12 @@ services:
       - "9001:9001"
     volumes:
       - ./docker_data/minio:/data # Lưu ảnh vào thư mục docker_data/minio
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   # 3. BACKEND (NESTJS)
   nestjs-api:
@@ -40,8 +46,10 @@ services:
     env_file:
       - .env # Báo Docker đọc file .env này truyền vào NestJS
     depends_on:
-      - postgres-db
-      - minio-storage
+      postgres-db:
+        condition: service_started
+      minio-storage:
+        condition: service_healthy
     volumes:
       # KỸ THUẬT HOT-RELOAD: Map thẳng code từ VSCode của bạn vào Container
       # Bạn gõ code lưu lại -> NestJS trong Docker tự restart ngay lập tức!
