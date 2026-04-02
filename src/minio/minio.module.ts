@@ -37,18 +37,17 @@ export const MINIO_PUBLIC_CLIENT = 'MINIO_PUBLIC_CLIENT';
             secretKey: config.secretKey,
           });
         }
-        const colonIndex = config.publicEndpoint.indexOf(':');
-        const publicHost =
-          colonIndex !== -1
-            ? config.publicEndpoint.slice(0, colonIndex)
-            : config.publicEndpoint;
-        const publicPort =
-          colonIndex !== -1
-            ? parseInt(config.publicEndpoint.slice(colonIndex + 1), 10)
-            : config.port;
+        // format to valid URL
+        const urlString = config.publicEndpoint.includes('://')
+          ? config.publicEndpoint
+          : `${config.useSSL ? 'https' : 'http'}://${config.publicEndpoint}`;
+
+        const url = new URL(urlString);
+
         return new Minio.Client({
-          endPoint: publicHost,
-          port: publicPort,
+          endPoint: url.hostname,
+          // port inference base on SSL
+          port: url.port ? parseInt(url.port, 10) : config.useSSL ? 443 : 80,
           useSSL: config.useSSL,
           region: config.region,
           accessKey: config.accessKey,
