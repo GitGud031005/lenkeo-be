@@ -1,4 +1,19 @@
+import { IsEmail, IsOptional, IsString, IsUrl } from 'class-validator';
+
 export class CreateUserDto {
-  phone: string;
-  name: string;
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsUrl()
+  avatar?: string;
 }

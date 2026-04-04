@@ -14,6 +14,7 @@ export const nodeEnvConfig = registerAs('nodeEnv', () => {
   const parsed = parseEnv(schema, 'nodeEnv');
   return {
     nodeEnv: parsed.NODE_ENV,
+    isProduction: parsed.NODE_ENV === 'production',
     port: parsed.PORT,
   };
 });
