@@ -12,7 +12,29 @@ datasource db {
   provider = "postgresql"
 }
 
-// Bảng User
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum ChatType {
+  DM
+  GROUP
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  SYSTEM
+}
+
+enum MessageStatus {
+  SENDING
+  SENT
+  DELIVERED
+  READ
+}
+
+// ─────────────────────────────── User ───────────────────────────────
+
 model User {
   id           String   @id @default(uuid())
   phone        String?  @unique
@@ -25,20 +47,78 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
 
-  // Một User có thể tạo nhiều Kèo (MatchSession)
-  matches   MatchSession[]
+  matches      MatchSession[]
+  chatMembers  ChatMember[]
+  sentMessages Message[]      @relation("SentMessages")
 }
 
-// Bảng Kèo đấu
-model MatchSession {
-  id          String   @id @default(uuid())
-  title       String
-  sportType   String
-  location    String
-  startTime   DateTime
-  hostId      String   // ID của người tạo kèo
-  createdAt   DateTime @default(now())
+// ─────────────────────────────── MatchSession ───────────────────────
 
-  // Liên kết HostId này với bảng User
-  host        User     @relation(fields: [hostId], references: [id])
+model MatchSession {
+  id        String   @id @default(uuid())
+  title     String
+  sportType String
+  location  String
+  startTime DateTime
+  hostId    String
+  createdAt DateTime @default(now())
+
+  host User @relation(fields: [hostId], references: [id])
+}
+
+// ─────────────────────────────── Chat ───────────────────────────────
+
+model Chat {
+  id             String       @id @default(uuid())
+  type           ChatType
+  groupName      String?
+  groupAvatar    String?
+  lastSenderId   String?
+  lastSenderName String?
+  lastContent    String?
+  lastMsgType    MessageType?
+  lastMsgSentAt  DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @default(now()) @updatedAt
+
+  members  ChatMember[]
+  messages Message[]
+}
+
+// ─────────────────────────────── ChatMember ──────────────────────────
+
+model ChatMember {
+  chatId      String
+  userId      String
+  displayName String
+  avatarUrl   String?
+  isAdmin     Boolean  @default(false)
+  unreadCount Int      @default(0)
+  joinedAt    DateTime @default(now())
+
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([chatId, userId])
+}
+
+// ─────────────────────────────── Message ─────────────────────────────
+
+model Message {
+  id        String        @id @default(uuid())
+  chatId    String
+  senderId  String
+  content   String        @default("")
+  mediaUrl  String?
+  type      MessageType   @default(TEXT)
+  status    MessageStatus @default(SENT)
+  replyTo   String?
+  isDeleted Boolean       @default(false)
+  deletedAt DateTime?
+  createdAt DateTime      @default(now())
+
+  chat       Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender     User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  replyToMsg Message? @relation("MessageReplies", fields: [replyTo], references: [id], onDelete: SetNull)
+  replies    Message[] @relation("MessageReplies")
 }
