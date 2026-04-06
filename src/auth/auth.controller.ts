@@ -18,7 +18,7 @@ import { AuthService } from './auth.service';
 import { JwtRefreshGuard, GoogleOAuthGuard } from './guards';
 import { CurrentUser, Public } from './decorators';
 import { RegisterDto, LoginDto } from './dto';
-import type { AuthTokensDto } from './dto';
+// import type { AuthTokensDto } from './dto';
 
 @Controller('auth')
 export class AuthController {
@@ -28,15 +28,18 @@ export class AuthController {
     @Inject(nodeEnvConfig.KEY) private readonly nodeEnv: NodeEnvConfig,
   ) {}
 
-  private setTokenCookies(res: Response, tokens: AuthTokensDto): void {
+  // private setTokenCookies(res: Response, tokens: AuthTokensDto): void {
+  private setRefreshCookie(res: Response, refreshToken: string): void {
     const { isProduction } = this.nodeEnv;
-    res.cookie('access_token', tokens.accessToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProduction,
-      maxAge: ms(this.config.jwtAccessExpiry as ms.StringValue),
-    });
-    res.cookie('refresh_token', tokens.refreshToken, {
+    // res.cookie('access_token', tokens.accessToken, {
+    //   httpOnly: true,
+    //   sameSite: 'lax',
+    //   secure: isProduction,
+    //   maxAge: ms(this.config.jwtAccessExpiry as ms.StringValue),
+    // });
+
+    // res.cookie('refresh_token', tokens.refreshToken, {
+    res.cookie('refresh_token', refreshToken, {
       httpOnly: true,
       sameSite: 'lax',
       secure: isProduction,
@@ -58,8 +61,10 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const tokens = await this.authService.register(dto);
-    this.setTokenCookies(res, tokens);
-    return { message: 'Registered successfully' };
+    // this.setTokenCookies(res, tokens);
+    // return { message: 'Registered successfully' };
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return { accessToken: tokens.accessToken };
   }
 
   @Public()
@@ -69,8 +74,10 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const tokens = await this.authService.loginWithCredentials(dto);
-    this.setTokenCookies(res, tokens);
-    return { message: 'Logged in successfully' };
+    // this.setTokenCookies(res, tokens);
+    // return { message: 'Logged in successfully' };
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return { accessToken: tokens.accessToken };
   }
 
   @Public()
@@ -81,8 +88,10 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const tokens = await this.authService.login(user);
-    this.setTokenCookies(res, tokens);
-    return { message: 'Logged in successfully' };
+    // this.setTokenCookies(res, tokens);
+    // return { message: 'Logged in successfully' };
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return { accessToken: tokens.accessToken };
   }
 
   @Public()
@@ -93,8 +102,10 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const tokens = await this.authService.login(user);
-    this.setTokenCookies(res, tokens);
-    return { message: 'Token refreshed successfully' };
+    // this.setTokenCookies(res, tokens);
+    // return { message: 'Token refreshed successfully' };
+    this.setRefreshCookie(res, tokens.refreshToken);
+    return { accessToken: tokens.accessToken };
   }
 
   @Post('logout')
@@ -103,11 +114,11 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.authService.logout(user.id);
-    res.clearCookie('access_token', {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: this.nodeEnv.isProduction,
-    });
+    // res.clearCookie('access_token', {
+    //   httpOnly: true,
+    //   sameSite: 'lax',
+    //   secure: this.nodeEnv.isProduction,
+    // });
     res.clearCookie('refresh_token', {
       httpOnly: true,
       sameSite: 'lax',
