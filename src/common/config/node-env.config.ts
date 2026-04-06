@@ -8,6 +8,7 @@ const schema = z.object({
     .enum(['development', 'production', 'test'])
     .default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
+  CORS_ORIGIN: z.string().default('*'),
 });
 
 export const nodeEnvConfig = registerAs('nodeEnv', () => {
@@ -16,6 +17,7 @@ export const nodeEnvConfig = registerAs('nodeEnv', () => {
     nodeEnv: parsed.NODE_ENV,
     isProduction: parsed.NODE_ENV === 'production',
     port: parsed.PORT,
+    corsOrigin: parsed.CORS_ORIGIN,
   };
 });
 

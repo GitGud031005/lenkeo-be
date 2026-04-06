@@ -7,7 +7,12 @@ import type { NodeEnvConfig } from './common/config';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  const { port } = app.get<NodeEnvConfig>(nodeEnvConfig.KEY);
+  const { port, corsOrigin } = app.get<NodeEnvConfig>(nodeEnvConfig.KEY);
+
+  app.enableCors({
+    origin: corsOrigin,
+    credentials: true,
+  });
 
   app.use(cookieParser());
 
