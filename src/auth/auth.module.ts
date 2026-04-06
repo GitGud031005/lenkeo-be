@@ -22,7 +22,13 @@ import { JwtStrategy, JwtRefreshStrategy, GoogleStrategy } from './strategies';
       }),
     }),
   ],
-  providers: [AuthService, JwtStrategy, JwtRefreshStrategy, GoogleStrategy],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    JwtRefreshStrategy,
+    GoogleStrategy,
+    JwtAuthGuard,
+  ],
   controllers: [AuthController],
   exports: [JwtAuthGuard],
 })
