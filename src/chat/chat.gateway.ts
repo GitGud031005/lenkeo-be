@@ -11,6 +11,7 @@ import {
 } from '@nestjs/websockets';
 import { JwtService } from '@nestjs/jwt';
 import type { Socket, Namespace } from 'socket.io';
+import type { Adapter } from 'socket.io-adapter';
 import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
 import type { JwtPayload } from '../auth/interfaces';
@@ -163,14 +164,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     saved: { content: string; sender: { name: string | null } | null },
     members: { userId: string; unreadCount: number }[],
   ): void {
-    const chatRoomSockets =
-      this.server.adapter.rooms.get(chatId) ?? new Set<string>();
+    const adapter = this.server.adapter as unknown as Adapter;
+    const chatRoomSockets = adapter.rooms.get(chatId) ?? new Set<string>();
 
     for (const { userId, unreadCount } of members) {
       if (userId === senderId) continue;
 
       const userRoomSockets =
-        this.server.adapter.rooms.get(`user_${userId}`) ?? new Set<string>();
+        adapter.rooms.get(`user_${userId}`) ?? new Set<string>();
       if (userRoomSockets.size === 0) continue;
 
       const isViewingChat = [...userRoomSockets].some((sid) =>
