@@ -164,6 +164,11 @@ export class ChatService {
   async createChat(creatorId: string, participantIds: string[]) {
     try {
       const allIds = [...new Set([creatorId, ...participantIds])];
+
+      if (allIds.length < 2) {
+        throw new BadRequestException('Cannot create a chat with yourself');
+      }
+
       const isDm = allIds.length === 2;
 
       if (isDm) {
