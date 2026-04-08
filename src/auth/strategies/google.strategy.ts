@@ -32,12 +32,15 @@ export class GoogleStrategy extends PassportStrategy(
     if (!email) {
       throw new UnauthorizedException('Google account does not provide email');
     }
-    const avatar = profile.photos?.[0]?.value ?? null;
+    const avatarUrl = profile.photos?.[0]?.value ?? null;
+    const firstName = profile.name?.givenName ?? profile.displayName ?? '';
+    const lastName = profile.name?.familyName ?? '';
     return await this.usersService.upsertFromGoogle({
       googleId: profile.id,
       email,
-      name: profile.displayName,
-      avatar,
+      firstName,
+      lastName,
+      avatarUrl,
     });
   }
 }

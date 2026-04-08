@@ -161,7 +161,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private dispatchNotifications(
     chatId: string,
     senderId: string,
-    saved: { content: string; sender: { name: string | null } | null },
+    saved: {
+      content: string;
+      sender: { firstName: string; lastName: string } | null;
+    },
     members: { userId: string; unreadCount: number }[],
   ): void {
     const adapter = this.server.adapter as unknown as Adapter;
@@ -180,7 +183,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       if (!isViewingChat) {
         this.server.to(`user_${userId}`).emit('newNotification', {
           chatId,
-          senderName: saved.sender?.name ?? 'Unknown',
+          senderName: saved.sender
+            ? `${saved.sender.firstName} ${saved.sender.lastName}`.trim()
+            : 'Unknown',
           snippet: saved.content.substring(0, 100),
           unreadCount,
         });

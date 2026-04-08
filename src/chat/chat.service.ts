@@ -50,8 +50,9 @@ export class ChatService {
           sender: {
             select: {
               id: true,
-              name: true,
-              avatar: true,
+              firstName: true,
+              lastName: true,
+              avatarUrl: true,
             },
           },
         },
@@ -71,8 +72,9 @@ export class ChatService {
           sender: {
             select: {
               id: true,
-              name: true,
-              avatar: true,
+              firstName: true,
+              lastName: true,
+              avatarUrl: true,
             },
           },
         },
@@ -186,7 +188,7 @@ export class ChatService {
 
       const users = await this.prisma.client.user.findMany({
         where: { id: { in: allIds } },
-        select: { id: true, name: true, avatar: true },
+        select: { id: true, firstName: true, lastName: true, avatarUrl: true },
       });
 
       return await this.prisma.client.$transaction(async (tx) => {
@@ -200,8 +202,10 @@ export class ChatService {
             return {
               chatId: chat.id,
               userId: uid,
-              displayName: user?.name ?? 'Unknown',
-              avatarUrl: user?.avatar ?? null,
+              displayName: user
+                ? `${user.firstName} ${user.lastName}`.trim()
+                : 'Unknown',
+              avatarUrl: user?.avatarUrl ?? null,
               isAdmin: uid === creatorId,
             };
           }),

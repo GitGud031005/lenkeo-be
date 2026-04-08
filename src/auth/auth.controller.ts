@@ -5,9 +5,10 @@ import {
   Post,
   Body,
   UseGuards,
+  Req,
   Res,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import type { User } from '@prisma/client';
 import ms from 'ms';
 import { authConfig } from '../common/config';
@@ -27,6 +28,10 @@ export class AuthController {
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
     @Inject(nodeEnvConfig.KEY) private readonly nodeEnv: NodeEnvConfig,
   ) {}
+
+  private deviceInfo(req: Request): string {
+    return (req.headers['user-agent'] ?? 'unknown').substring(0, 255);
+  }
 
   // private setTokenCookies(res: Response, tokens: AuthTokensDto): void {
   private setRefreshCookie(res: Response, refreshToken: string): void {
@@ -58,11 +63,10 @@ export class AuthController {
   @Post('register')
   async register(
     @Body() dto: RegisterDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const tokens = await this.authService.register(dto);
-    // this.setTokenCookies(res, tokens);
-    // return { message: 'Registered successfully' };
+    const tokens = await this.authService.register(dto, this.deviceInfo(req));
     this.setRefreshCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
   }
@@ -71,11 +75,13 @@ export class AuthController {
   @Post('login')
   async loginLocal(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const tokens = await this.authService.loginWithCredentials(dto);
-    // this.setTokenCookies(res, tokens);
-    // return { message: 'Logged in successfully' };
+    const tokens = await this.authService.loginWithCredentials(
+      dto,
+      this.deviceInfo(req),
+    );
     this.setRefreshCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
   }
@@ -85,11 +91,10 @@ export class AuthController {
   @UseGuards(GoogleOAuthGuard)
   async googleCallback(
     @CurrentUser() user: User,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const tokens = await this.authService.login(user);
-    // this.setTokenCookies(res, tokens);
-    // return { message: 'Logged in successfully' };
+    const tokens = await this.authService.login(user, this.deviceInfo(req));
     this.setRefreshCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
   }
@@ -99,11 +104,10 @@ export class AuthController {
   @UseGuards(JwtRefreshGuard)
   async refresh(
     @CurrentUser() user: User,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const tokens = await this.authService.login(user);
-    // this.setTokenCookies(res, tokens);
-    // return { message: 'Token refreshed successfully' };
+    const tokens = await this.authService.login(user, this.deviceInfo(req));
     this.setRefreshCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
   }
@@ -111,14 +115,12 @@ export class AuthController {
   @Post('logout')
   async logout(
     @CurrentUser() user: User,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.authService.logout(user.id);
-    // res.clearCookie('access_token', {
-    //   httpOnly: true,
-    //   sameSite: 'lax',
-    //   secure: this.nodeEnv.isProduction,
-    // });
+    const refreshToken =
+      (req.cookies as Record<string, string>)?.refresh_token ?? '';
+    await this.authService.logout(user.id, refreshToken);
     res.clearCookie('refresh_token', {
       httpOnly: true,
       sameSite: 'lax',
@@ -130,7 +132,7 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: User) {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { password: _p, refreshToken: _r, ...publicUser } = user;
+    const { passwordHash: _p, ...publicUser } = user;
     return publicUser;
   }
 }

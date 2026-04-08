@@ -26,7 +26,7 @@ export class AuthService {
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
   ) {}
 
-  async login(user: User): Promise<AuthTokensDto> {
+  async login(user: User, deviceInfo: string): Promise<AuthTokensDto> {
     try {
       const payload: JwtPayload = { sub: user.id, email: user.email };
       const [accessToken, refreshToken] = await Promise.all([
@@ -40,7 +40,11 @@ export class AuthService {
         }),
       ]);
       const hashedRefresh = await bcrypt.hash(refreshToken, 10);
-      await this.usersService.saveRefreshToken(user.id, hashedRefresh);
+      await this.usersService.saveRefreshToken(
+        user.id,
+        hashedRefresh,
+        deviceInfo,
+      );
       return { accessToken, refreshToken };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -49,9 +53,9 @@ export class AuthService {
     }
   }
 
-  async logout(userId: string): Promise<void> {
+  async logout(userId: string, refreshToken: string): Promise<void> {
     try {
-      await this.usersService.saveRefreshToken(userId, null);
+      await this.usersService.deleteRefreshToken(userId, refreshToken);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Logout failed for user "${userId}": ${message}`);
@@ -59,12 +63,12 @@ export class AuthService {
     }
   }
 
-  async register(dto: RegisterDto): Promise<AuthTokensDto> {
+  async register(dto: RegisterDto, deviceInfo: string): Promise<AuthTokensDto> {
     try {
       const existing = await this.usersService.findByEmail(dto.email);
       if (existing) throw new ConflictException('Email already registered');
       const user = await this.usersService.createWithPassword(dto);
-      return this.login(user);
+      return this.login(user, deviceInfo);
     } catch (error) {
       if (error instanceof ConflictException) throw error;
       const message = error instanceof Error ? error.message : String(error);
@@ -73,14 +77,17 @@ export class AuthService {
     }
   }
 
-  async loginWithCredentials(dto: LoginDto): Promise<AuthTokensDto> {
+  async loginWithCredentials(
+    dto: LoginDto,
+    deviceInfo: string,
+  ): Promise<AuthTokensDto> {
     try {
       const user = await this.usersService.findByEmail(dto.email);
-      if (!user?.password)
+      if (!user || !user.passwordHash)
         throw new UnauthorizedException('Invalid credentials');
-      const isValid = await bcrypt.compare(dto.password, user.password);
+      const isValid = await bcrypt.compare(dto.password, user.passwordHash);
       if (!isValid) throw new UnauthorizedException('Invalid credentials');
-      return this.login(user);
+      return this.login(user, deviceInfo);
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
       const message = error instanceof Error ? error.message : String(error);
