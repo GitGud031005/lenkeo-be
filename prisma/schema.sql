@@ -92,7 +92,7 @@ CREATE TABLE refresh_tokens (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token_hash  TEXT NOT NULL UNIQUE,
-  device_info TEXT,
+  device_info TEXT NOT NULL DEFAULT 'unknown',
   ip_address  INET,
   location    TEXT,
   last_active TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -438,7 +438,8 @@ CREATE INDEX idx_debts_creditor_status  ON debts (creditor_id, status);
 CREATE INDEX idx_transactions_payer     ON transactions (payer_id, created_at DESC);
 
 -- Refresh tokens: lookup by user (logout / token rotation)
-CREATE INDEX idx_refresh_tokens_user    ON refresh_tokens (user_id);
+CREATE INDEX idx_refresh_tokens_user                  ON refresh_tokens (user_id);
+CREATE UNIQUE INDEX uq_refresh_tokens_user_device     ON refresh_tokens (user_id, device_info);
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 10. TRIGGERS (DATA INTEGRITY & AUTOMATION)
