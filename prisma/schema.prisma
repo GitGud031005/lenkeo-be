@@ -12,11 +12,86 @@ datasource db {
   provider = "postgresql"
 }
 
-// ─────────────────────────────── Enums ───────────────────────────────
+// ═══════════════════════════════ Enums ═══════════════════════════════
+
+enum SessionStatus {
+  OPEN
+  LOCK
+  COMPLETED
+  CANCELLED
+
+  @@map("session_status")
+}
+
+enum Visibility {
+  PUBLIC
+  PRIVATE
+  FRIENDS
+
+  @@map("visibility")
+}
+
+enum MemberStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  LEFT
+  KICKED
+
+  @@map("member_status")
+}
+
+enum DebtStatus {
+  UNPAID
+  PAID
+
+  @@map("debt_status")
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  WALLET
+
+  @@map("payment_method")
+}
+
+enum ReceiveMethod {
+  WALLET
+  BANK
+
+  @@map("receive_method")
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAW
+  DEBT_PAYMENT
+
+  @@map("transaction_type")
+}
+
+enum TransactionStatus {
+  PENDING
+  SUCCESS
+  FAILED
+
+  @@map("transaction_status")
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+
+  @@map("friendship_status")
+}
 
 enum ChatType {
   DM
   GROUP
+
+  @@map("chat_type")
 }
 
 enum MessageType {
@@ -24,101 +99,466 @@ enum MessageType {
   IMAGE
   VIDEO
   SYSTEM
+
+  @@map("message_type")
 }
 
 enum MessageStatus {
-  SENDING
   SENT
-  DELIVERED
-  READ
+  FAILED
+
+  @@map("message_status")
 }
 
-// ─────────────────────────────── User ───────────────────────────────
+enum SkillLevel {
+  CASUAL
+  BEGINNER
+  INTERMEDIATE
+  UPPER_INTERMEDIATE
+  SEMI_PRO
+  PROFESSIONAL
+
+  @@map("skill_level")
+}
+
+enum NotiType {
+  PAYMENT_RECEIVED
+  PAYMENT_DEBT
+  SESSION_REQUEST
+  SESSION_INVITE
+  SESSION_ACCEPTED
+  SESSION_UPDATE
+  SESSION_COMPLETED
+  SESSION_KICKED
+  SESSION_TOMORROW
+  SESSION_SOON
+  FRIEND_REQUEST
+  SYSTEM
+
+  @@map("noti_type")
+}
+
+// ═══════════════════════════════ 1. Users Domain ═══════════════════════════════
 
 model User {
-  id           String   @id @default(uuid())
-  phone        String?  @unique
-  email        String?  @unique
-  password     String?
-  name         String?
-  avatar       String?
-  googleId     String?  @unique
-  refreshToken String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now()) @updatedAt
+  id                String   @id @default(uuid())
+  googleId          String?  @unique @map("google_id")
+  email             String   @unique
+  passwordHash      String?  @map("password_hash")
+  isAdmin           Boolean  @default(false) @map("is_admin")
 
-  matches      MatchSession[]
-  chatMembers  ChatMember[]
-  sentMessages Message[]      @relation("SentMessages")
+  // Public profile
+  firstName         String   @map("first_name")
+  lastName          String   @map("last_name")
+  avatarUrl         String?  @default("") @map("avatar_url")
+  dob               DateTime? @db.Date
+  description       String?  @default("")
+  phoneNo           String?  @map("phone_no")
+
+  // Location
+  city              String?
+  favoriteDistricts String[] @default([]) @map("favorite_districts")
+
+  // Social links
+  socials           Json     @default("{}")
+
+  // Security
+  twoFaEnabled      Boolean  @default(false) @map("two_fa_enabled")
+  twoFaSecret       String?  @map("two_fa_secret")
+
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  // Relations
+  hobbies                UserHobby[]
+  bankAccounts           BankAccount[]
+  refreshTokens          RefreshToken[]
+  hostedSessions         Session[]              @relation("HostedSessions")
+  sessionMembers         SessionMember[]
+  friendsRequested       Friendship[]           @relation("FriendRequester")
+  friendsReceived        Friendship[]           @relation("FriendReceiver")
+  quotesAuthored         Quote[]                @relation("QuoteAuthor")
+  quotesReceived         Quote[]                @relation("QuoteProfile")
+  chatMembers            ChatMember[]
+  sentMessages           Message[]              @relation("SentMessages")
+  readReceipts           MessageReadReceipt[]
+  debtsAsCreditor        Debt[]                 @relation("DebtCreditor")
+  debtsAsDebtor          Debt[]                 @relation("DebtDebtor")
+  transactionsAsPayer    Transaction[]          @relation("TransactionPayer")
+  transactionsAsReceiver Transaction[]          @relation("TransactionReceiver")
+  notifications          Notification[]         @relation("NotificationReceiver")
+  sentNotifications      Notification[]         @relation("NotificationSender")
+  notificationSettings   UserNotificationSetting?
+  settings               UserSetting?
+  stats                  UserStat?
+
+  @@map("users")
 }
 
-// ─────────────────────────────── MatchSession ───────────────────────
+model UserHobby {
+  userId    String @map("user_id")
+  hobbyName String @map("hobby_name")
 
-model MatchSession {
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, hobbyName])
+  @@map("user_hobbies")
+}
+
+model BankAccount {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  bankName    String   @map("bank_name")
+  accountNo   String   @map("account_no")
+  accountName String   @map("account_name")
+  isDefault   Boolean  @default(false) @map("is_default")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("bank_accounts")
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  tokenHash  String   @unique @map("token_hash")
+  deviceInfo String?  @map("device_info")
+  ipAddress  String?  @map("ip_address")
+  location   String?
+  lastActive DateTime @default(now()) @map("last_active") @db.Timestamptz
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_refresh_tokens_user")
+  @@map("refresh_tokens")
+}
+
+// ═══════════════════════════════ 2. Sessions (Kèo) ═══════════════════════════════
+
+model Session {
+  id           String        @id @default(uuid())
+  hostId       String        @map("host_id")
+  hostName     String        @map("host_name")
+  hostAvatar   String?       @map("host_avatar")
+
+  title        String
+  hobby        String
+  description  String?       @default("")
+  thumbnail    String?       @default("")
+
+  visibility   Visibility    @default(PRIVATE)
+  status       SessionStatus @default(OPEN)
+  skillMin     SkillLevel    @default(CASUAL) @map("skill_min")
+  skillMax     SkillLevel?   @map("skill_max")
+
+  sessionDate  DateTime      @map("session_date") @db.Date
+  startTime    Int           @map("start_time")
+  endTime      Int           @map("end_time")
+  slots        Int
+  currentSlots Int           @default(0) @map("current_slots")
+
+  destName     String        @map("dest_name")
+  addrNoStreet String?       @map("addr_no_street")
+  district     String
+  city         String
+  mapUrl       String?       @map("map_url")
+
+  deposit      BigInt?       @default(0)
+
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  host    User            @relation("HostedSessions", fields: [hostId], references: [id], onDelete: Cascade)
+  media   SessionMedia[]
+  fees    SessionFee[]
+  members SessionMember[]
+  debts   Debt[]
+
+  @@index([sessionDate], map: "idx_sessions_date")
+  @@index([city, district], map: "idx_sessions_city")
+  @@map("sessions")
+}
+
+model SessionMedia {
   id        String   @id @default(uuid())
-  title     String
-  sportType String
-  location  String
-  startTime DateTime
-  hostId    String
-  createdAt DateTime @default(now())
+  sessionId String   @map("session_id")
+  mediaUrl  String   @map("media_url")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  host User @relation(fields: [hostId], references: [id])
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("session_media")
 }
 
-// ─────────────────────────────── Chat ───────────────────────────────
+model SessionFee {
+  id        String @id @default(uuid())
+  sessionId String @map("session_id")
+  feeName   String @map("fee_name")
+  amount    BigInt
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, feeName])
+  @@map("session_fees")
+}
+
+// ═══════════════════════════════ 3. Session Members ═══════════════════════════════
+
+model SessionMember {
+  sessionId   String       @map("session_id")
+  userId      String       @map("user_id")
+  isHost      Boolean      @default(false) @map("is_host")
+  status      MemberStatus @default(PENDING)
+  displayName String       @map("display_name")
+  avatarUrl   String?      @map("avatar_url")
+  skillLevel  SkillLevel   @default(CASUAL) @map("skill_level")
+  requestedAt DateTime     @default(now()) @map("requested_at") @db.Timestamptz
+  joinedAt    DateTime?    @map("joined_at") @db.Timestamptz
+
+  session Session              @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  media   SessionMemberMedia[]
+
+  @@id([sessionId, userId])
+  @@index([userId], map: "idx_session_members_user")
+  @@map("session_members")
+}
+
+model SessionMemberMedia {
+  id         String   @id @default(uuid())
+  sessionId  String   @map("session_id")
+  userId     String   @map("user_id")
+  url        String
+  type       String   @default("IMAGE")
+  uploadedAt DateTime @default(now()) @map("uploaded_at") @db.Timestamptz
+
+  member SessionMember @relation(fields: [sessionId, userId], references: [sessionId, userId], onDelete: Cascade)
+
+  @@map("session_member_media")
+}
+
+// ═══════════════════════════════ 4. Social ═══════════════════════════════
+
+model Friendship {
+  requesterId String           @map("requester_id")
+  receiverId  String           @map("receiver_id")
+  chatId      String?          @map("chat_id")
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  requester User  @relation("FriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  receiver  User  @relation("FriendReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  chat      Chat? @relation(fields: [chatId], references: [id], onDelete: SetNull)
+
+  @@id([requesterId, receiverId])
+  @@index([receiverId], map: "idx_friendships_receiver")
+  @@map("friendships")
+}
+
+model Quote {
+  id        String   @id @default(uuid())
+  authorId  String   @map("author_id")
+  profileId String   @map("profile_id")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  author  User @relation("QuoteAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  profile User @relation("QuoteProfile", fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@map("quotes")
+}
+
+// ═══════════════════════════════ 5. Chats & Messages ═══════════════════════════════
 
 model Chat {
   id             String       @id @default(uuid())
   type           ChatType
-  groupName      String?
-  groupAvatar    String?
-  lastSenderId   String?
-  lastSenderName String?
-  lastContent    String?
-  lastMsgType    MessageType?
-  lastMsgSentAt  DateTime?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @default(now()) @updatedAt
+  groupName      String?      @map("group_name")
+  groupAvatar    String?      @map("group_avatar")
+  lastSenderId   String?      @map("last_sender_id")
+  lastSenderName String?      @map("last_sender_name")
+  lastContent    String?      @map("last_content")
+  lastMsgType    MessageType? @map("last_msg_type")
+  lastMsgSentAt  DateTime?    @map("last_msg_sent_at") @db.Timestamptz
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  members  ChatMember[]
-  messages Message[]
+  members     ChatMember[]
+  messages    Message[]
+  friendships Friendship[]
+
+  @@map("chats")
 }
 
-// ─────────────────────────────── ChatMember ──────────────────────────
-
 model ChatMember {
-  chatId      String
-  userId      String
-  displayName String
-  avatarUrl   String?
-  isAdmin     Boolean  @default(false)
-  unreadCount Int      @default(0)
-  joinedAt    DateTime @default(now())
+  chatId      String   @map("chat_id")
+  userId      String   @map("user_id")
+  displayName String   @map("display_name")
+  avatarUrl   String?  @map("avatar_url")
+  isAdmin     Boolean  @default(false) @map("is_admin")
+  unreadCount Int      @default(0) @map("unread_count")
+  joinedAt    DateTime @default(now()) @map("joined_at") @db.Timestamptz
 
   chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([chatId, userId])
+  @@index([userId], map: "idx_chat_members_user")
+  @@map("chat_members")
 }
-
-// ─────────────────────────────── Message ─────────────────────────────
 
 model Message {
   id        String        @id @default(uuid())
-  chatId    String
-  senderId  String
+  chatId    String        @map("chat_id")
+  senderId  String        @map("sender_id")
   content   String        @default("")
-  mediaUrl  String?
+  mediaUrl  String?       @map("media_url")
   type      MessageType   @default(TEXT)
   status    MessageStatus @default(SENT)
-  replyTo   String?
-  isDeleted Boolean       @default(false)
-  deletedAt DateTime?
-  createdAt DateTime      @default(now())
+  replyTo   String?       @map("reply_to")
+  isDeleted Boolean       @default(false) @map("is_deleted")
+  deletedAt DateTime?     @map("deleted_at") @db.Timestamptz
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
 
-  chat       Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
-  sender     User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
-  replyToMsg Message? @relation("MessageReplies", fields: [replyTo], references: [id], onDelete: SetNull)
-  replies    Message[] @relation("MessageReplies")
+  chat         Chat                 @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender       User                 @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  replyToMsg   Message?             @relation("MessageReplies", fields: [replyTo], references: [id], onDelete: SetNull)
+  replies      Message[]            @relation("MessageReplies")
+  readReceipts MessageReadReceipt[]
+
+  @@index([chatId, createdAt(sort: Desc)], map: "idx_messages_chat_created")
+  @@index([senderId], map: "idx_messages_sender")
+  @@map("messages")
+}
+
+model MessageReadReceipt {
+  messageId String   @map("message_id")
+  userId    String   @map("user_id")
+  readAt    DateTime @default(now()) @map("read_at") @db.Timestamptz
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@map("message_read_receipts")
+}
+
+// ═══════════════════════════════ 6. Finance ═══════════════════════════════
+
+model Debt {
+  id         String     @id @default(uuid())
+  sessionId  String?    @map("session_id")
+  creditorId String     @map("creditor_id")
+  debtorId   String     @map("debtor_id")
+  amount     BigInt
+  note       String     @default("")
+  status     DebtStatus @default(UNPAID)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  session      Session?      @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  creditor     User          @relation("DebtCreditor", fields: [creditorId], references: [id], onDelete: Cascade)
+  debtor       User          @relation("DebtDebtor", fields: [debtorId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([debtorId, status], map: "idx_debts_debtor_status")
+  @@index([creditorId, status], map: "idx_debts_creditor_status")
+  @@map("debts")
+}
+
+model Transaction {
+  id            String            @id @default(uuid())
+  type          TransactionType
+  debtId        String?           @map("debt_id")
+  payerId       String            @map("payer_id")
+  receiverId    String?           @map("receiver_id")
+  amount        BigInt
+  paymentMethod PaymentMethod     @map("payment_method")
+  note          String            @default("")
+  balanceAfter  BigInt?           @map("balance_after")
+  status        TransactionStatus @default(PENDING)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  debt     Debt? @relation(fields: [debtId], references: [id], onDelete: SetNull)
+  payer    User  @relation("TransactionPayer", fields: [payerId], references: [id], onDelete: Restrict)
+  receiver User? @relation("TransactionReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+
+  @@index([payerId, createdAt(sort: Desc)], map: "idx_transactions_payer")
+  @@map("transactions")
+}
+
+// ═══════════════════════════════ 7. Notifications & Settings ═══════════════════════════════
+
+model Notification {
+  id         String   @id @default(uuid())
+  receiverId String   @map("receiver_id")
+  senderId   String?  @map("sender_id")
+  type       NotiType
+  title      String
+  message    String
+  relatedId  String?  @map("related_id")
+  link       String?
+  isRead     Boolean  @default(false) @map("is_read")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  receiver User  @relation("NotificationReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  sender   User? @relation("NotificationSender", fields: [senderId], references: [id], onDelete: SetNull)
+
+  @@index([receiverId, isRead, createdAt(sort: Desc)], map: "idx_notifications_receiver")
+  @@map("notifications")
+}
+
+model UserNotificationSetting {
+  userId           String  @id @map("user_id")
+  paymentReceived  Boolean @default(true) @map("payment_received")
+  paymentDebt      Boolean @default(true) @map("payment_debt")
+  friendRequest    Boolean @default(true) @map("friend_request")
+  sessionRequest   Boolean @default(true) @map("session_request")
+  sessionInvite    Boolean @default(true) @map("session_invite")
+  sessionAccepted  Boolean @default(true) @map("session_accepted")
+  sessionUpdate    Boolean @default(true) @map("session_update")
+  sessionCompleted Boolean @default(true) @map("session_completed")
+  sessionKicked    Boolean @default(true) @map("session_kicked")
+  sessionTomorrow  Boolean @default(true) @map("session_tomorrow")
+  sessionSoon      Boolean @default(true) @map("session_soon")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_notification_settings")
+}
+
+model UserSetting {
+  userId        String        @id @map("user_id")
+  theme         String        @default("system")
+  language      String        @default("vi")
+  timezone      String        @default("Asia/Ho_Chi_Minh")
+  autoPay       Boolean       @default(false) @map("auto_pay")
+  receiveMethod ReceiveMethod @default(WALLET) @map("receive_method")
+  showPhone     Visibility    @default(PUBLIC) @map("show_phone")
+  showEmail     Visibility    @default(PUBLIC) @map("show_email")
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+// ═══════════════════════════════ 8. Analytics (Stats) ═══════════════════════════════
+
+model UserStat {
+  userId         String   @id @map("user_id")
+  balance        BigInt   @default(0)
+  loyaltyScore   Int      @default(0) @map("loyalty_score") @db.SmallInt
+  sessionsJoined Int      @default(0) @map("sessions_joined")
+  sessionsHosted Int      @default(0) @map("sessions_hosted")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_stats")
 }
