@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
-import { ScheduleModule } from '@nestjs/schedule';
+import { BullConfigModule } from './bull/bull.module';
 import { ValidationPipe } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -38,7 +38,7 @@ import { UsersModule } from './users/users.module';
       ],
       cache: true,
     }),
-    ScheduleModule.forRoot(),
+    BullConfigModule,
     PrismaModule,
     RedisModule,
     MinioModule,

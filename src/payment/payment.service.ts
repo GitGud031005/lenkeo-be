@@ -6,7 +6,6 @@ import {
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { PayOS } from '@payos/node';
 import type { Webhook } from '@payos/node/lib/resources/webhooks/webhook';
 import * as QRCode from 'qrcode';
@@ -883,7 +882,6 @@ export class PaymentService implements OnModuleInit {
    * successful payments.  This cron picks up stale PENDING orders (older
    * than 15 min) and reconciles them against the PayOS API.
    */
-  @Cron(CronExpression.EVERY_5_MINUTES)
   async syncStalePendingOrders() {
     const cutoff = new Date(Date.now() - 15 * 60 * 1000);
 
@@ -986,7 +984,6 @@ export class PaymentService implements OnModuleInit {
    * - The associated Debt is still UNPAID (money came in but payout failed)
    * Attempts payout again; on success marks the Transaction SUCCESS + Debt PAID.
    */
-  @Cron(CronExpression.EVERY_5_MINUTES)
   async retryFailedPayouts() {
     const failedTransactions = await this.prisma.client.transaction.findMany({
       where: {
