@@ -1,0 +1,2 @@
+export const PAYOS_CLIENT = 'PAYOS_CLIENT';
+export const PAYOS_PAYOUT_CLIENT = 'PAYOS_PAYOUT_CLIENT';

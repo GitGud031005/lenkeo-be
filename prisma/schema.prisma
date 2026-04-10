@@ -138,6 +138,32 @@ enum NotiType {
   @@map("noti_type")
 }
 
+enum PaymentOrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+  FAILED
+
+  @@map("payment_order_status")
+}
+
+/// Why was this payment order created?
+enum PaymentOrderPurpose {
+  DEPOSIT        // Top-up user's own wallet
+  DEBT_PAYMENT   // Pay a debt on behalf of debtor → creditor
+  WITHDRAW       // Cash-out from wallet to user's bank via Payout API
+
+  @@map("payment_order_purpose")
+}
+
+/// Money direction relative to the platform's merchant account
+enum PaymentOrderDirection {
+  IN   // Funds coming in  (Payment Link)
+  OUT  // Funds going out  (Payout API)
+
+  @@map("payment_order_direction")
+}
+
 // ═══════════════════════════════ 1. Users Domain ═══════════════════════════════
 
 model User {
@@ -191,6 +217,8 @@ model User {
   notificationSettings   UserNotificationSetting?
   settings               UserSetting?
   stats                  UserStat?
+  paymentOrders          PaymentOrder[]
+  receivedPaymentOrders  PaymentOrder[]         @relation("PaymentOrderReceiver")
 
   @@map("users")
 }
@@ -209,6 +237,7 @@ model BankAccount {
   id          String   @id @default(uuid())
   userId      String   @map("user_id")
   bankName    String   @map("bank_name")
+  bankBin     String   @map("bank_bin")
   accountNo   String   @map("account_no")
   accountName String   @map("account_name")
   isDefault   Boolean  @default(false) @map("is_default")
@@ -267,7 +296,7 @@ model Session {
   city         String
   mapUrl       String?       @map("map_url")
 
-  deposit      BigInt?       @default(0)
+  deposit      Int?          @default(0)
 
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
@@ -299,7 +328,7 @@ model SessionFee {
   id        String @id @default(uuid())
   sessionId String @map("session_id")
   feeName   String @map("fee_name")
-  amount    BigInt
+  amount    Int
 
   session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
@@ -456,16 +485,17 @@ model Debt {
   sessionId  String?    @map("session_id")
   creditorId String     @map("creditor_id")
   debtorId   String     @map("debtor_id")
-  amount     BigInt
+  amount     Int
   note       String     @default("")
   status     DebtStatus @default(UNPAID)
   createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  session      Session?      @relation(fields: [sessionId], references: [id], onDelete: SetNull)
-  creditor     User          @relation("DebtCreditor", fields: [creditorId], references: [id], onDelete: Cascade)
-  debtor       User          @relation("DebtDebtor", fields: [debtorId], references: [id], onDelete: Cascade)
-  transactions Transaction[]
+  session       Session?       @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  creditor      User           @relation("DebtCreditor", fields: [creditorId], references: [id], onDelete: Cascade)
+  debtor        User           @relation("DebtDebtor", fields: [debtorId], references: [id], onDelete: Cascade)
+  transactions  Transaction[]
+  paymentOrders PaymentOrder[]
 
   @@index([debtorId, status], map: "idx_debts_debtor_status")
   @@index([creditorId, status], map: "idx_debts_creditor_status")
@@ -478,16 +508,17 @@ model Transaction {
   debtId        String?           @map("debt_id")
   payerId       String            @map("payer_id")
   receiverId    String?           @map("receiver_id")
-  amount        BigInt
+  amount        Int
   paymentMethod PaymentMethod     @map("payment_method")
   note          String            @default("")
-  balanceAfter  BigInt?           @map("balance_after")
+  balanceAfter  Int?              @map("balance_after")
   status        TransactionStatus @default(PENDING)
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz
 
-  debt     Debt? @relation(fields: [debtId], references: [id], onDelete: SetNull)
-  payer    User  @relation("TransactionPayer", fields: [payerId], references: [id], onDelete: Restrict)
-  receiver User? @relation("TransactionReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+  debt         Debt?         @relation(fields: [debtId], references: [id], onDelete: SetNull)
+  payer        User          @relation("TransactionPayer", fields: [payerId], references: [id], onDelete: Restrict)
+  receiver     User?         @relation("TransactionReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+  paymentOrder PaymentOrder?
 
   @@index([payerId, createdAt(sort: Desc)], map: "idx_transactions_payer")
   @@map("transactions")
@@ -553,7 +584,7 @@ model UserSetting {
 
 model UserStat {
   userId         String   @id @map("user_id")
-  balance        BigInt   @default(0)
+  balance        Int      @default(0)
   loyaltyScore   Int      @default(0) @map("loyalty_score") @db.SmallInt
   sessionsJoined Int      @default(0) @map("sessions_joined")
   sessionsHosted Int      @default(0) @map("sessions_hosted")
@@ -562,4 +593,44 @@ model UserStat {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_stats")
+}
+
+// ═══════════════════════════════ 9. Payment Orders ═══════════════════════════════
+
+model PaymentOrder {
+  id             String                @id @default(uuid())
+  userId         String                @map("user_id")
+  orderCode      BigInt                @unique @map("order_code")
+  amount         Int
+  description    String
+  status         PaymentOrderStatus    @default(PENDING)
+  purpose        PaymentOrderPurpose   @default(DEPOSIT)
+  direction      PaymentOrderDirection @default(IN)
+
+  // PayOS Payment Link fields (direction = IN)
+  paymentLinkId  String?            @map("payment_link_id")
+  checkoutUrl    String?            @map("checkout_url")
+
+  // PayOS Payout fields (direction = OUT)
+  payoutId       String?            @map("payout_id")
+
+  // Routing: who should ultimately receive the money
+  receiverId     String?            @map("receiver_id")
+  debtId         String?            @map("debt_id")
+
+  /// Bank reference code returned by PayOS in the webhook (e.g. "TF230204212323")
+  transactionRef String?            @map("transaction_ref")
+  /// FK to the internal Transaction ledger record created when this order is confirmed
+  transactionId  String?            @unique @map("transaction_id")
+  paidAt         DateTime?          @map("paid_at") @db.Timestamptz
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  receiver    User?        @relation("PaymentOrderReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+  debt        Debt?        @relation(fields: [debtId], references: [id], onDelete: SetNull)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)], map: "idx_payment_orders_user")
+  @@map("payment_orders")
 }

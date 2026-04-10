@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ValidationPipe } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -9,12 +10,15 @@ import {
   databaseConfig,
   minioConfig,
   nodeEnvConfig,
+  payosConfig,
+  payosPayoutConfig,
   redisConfig,
 } from './common/config';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards';
 import { MinioModule } from './minio/minio.module';
 import { ChatModule } from './chat/chat.module';
+import { PaymentModule } from './payment/payment.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
 
@@ -28,14 +32,18 @@ import { UsersModule } from './users/users.module';
         databaseConfig,
         redisConfig,
         minioConfig,
+        payosConfig,
+        payosPayoutConfig,
       ],
       cache: true,
     }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     MinioModule,
     UsersModule,
     AuthModule,
     ChatModule,
+    PaymentModule,
   ],
   controllers: [AppController],
   providers: [

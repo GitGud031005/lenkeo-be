@@ -27,7 +27,9 @@ CREATE TYPE noti_type          AS ENUM (
   'SESSION_TOMORROW', 'SESSION_SOON',
   'FRIEND_REQUEST', 'SYSTEM'
 );
-
+CREATE TYPE payment_order_status AS ENUM ('PENDING', 'PAID', 'CANCELLED', 'FAILED');
+CREATE TYPE payment_order_purpose AS ENUM ('DEPOSIT', 'DEBT_PAYMENT', 'WITHDRAW');
+CREATE TYPE payment_order_direction AS ENUM ('IN', 'OUT');
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 1. USERS DOMAIN
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -414,7 +416,41 @@ CREATE TABLE user_stats (
 );
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- 9. INDEXES
+-- 9. PAYMENT ORDERS
+-- ═════════════════════════════════════════════════════════════════════════
+
+CREATE TABLE payment_orders (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  order_code      BIGINT NOT NULL UNIQUE,
+  amount          BIGINT NOT NULL CHECK (amount > 0),
+  description     TEXT NOT NULL,
+  status          payment_order_status NOT NULL DEFAULT 'PENDING',
+  purpose         payment_order_purpose NOT NULL DEFAULT 'DEPOSIT',
+  direction       payment_order_direction NOT NULL DEFAULT 'IN',
+
+  -- PayOS Payment Link fields (direction = IN)
+  payment_link_id TEXT,
+  checkout_url    TEXT,
+
+  -- PayOS Payout fields (direction = OUT)
+  payout_id       TEXT,
+
+  -- Routing: who should ultimately receive the money
+  receiver_id     UUID REFERENCES users(id) ON DELETE SET NULL,
+  debt_id         UUID REFERENCES debts(id) ON DELETE SET NULL,
+
+  -- Bank reference from PayOS webhook
+  transaction_ref TEXT,
+  -- FK to internal ledger Transaction
+  transaction_id  UUID UNIQUE REFERENCES transactions(id) ON DELETE SET NULL,
+  paid_at         TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ═════════════════════════════════════════════════════════════════════════
+-- 10. INDEXES
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- Messages: primary read path (paginated chat history)
@@ -441,8 +477,11 @@ CREATE INDEX idx_transactions_payer     ON transactions (payer_id, created_at DE
 CREATE INDEX idx_refresh_tokens_user                  ON refresh_tokens (user_id);
 CREATE UNIQUE INDEX uq_refresh_tokens_user_device     ON refresh_tokens (user_id, device_info);
 
+-- Payment orders: per-user history
+CREATE INDEX idx_payment_orders_user    ON payment_orders (user_id, created_at DESC);
+
 -- ═══════════════════════════════════════════════════════════════════════════
--- 10. TRIGGERS (DATA INTEGRITY & AUTOMATION)
+-- 11. TRIGGERS (DATA INTEGRITY & AUTOMATION)
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- (1) Sync Profile
