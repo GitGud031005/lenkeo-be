@@ -20,6 +20,7 @@ import { MinioModule } from './minio/minio.module';
 import { ChatModule } from './chat/chat.module';
 import { PaymentModule } from './payment/payment.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RedisModule } from './redis/redis.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -39,6 +40,7 @@ import { UsersModule } from './users/users.module';
     }),
     ScheduleModule.forRoot(),
     PrismaModule,
+    RedisModule,
     MinioModule,
     UsersModule,
     AuthModule,
