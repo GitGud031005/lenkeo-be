@@ -7,11 +7,11 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { WsException } from '@nestjs/websockets';
 import type { Socket } from 'socket.io';
-import { authConfig } from '../../common/config';
-import type { AuthConfig } from '../../common/config';
+import { authConfig } from '../config';
+import type { AuthConfig } from '../config';
 import type { JwtPayload } from '../../auth/interfaces';
 import { UsersService } from '../../users/users.service';
-import { wsExtractToken } from '../utils';
+import { wsExtractToken } from './ws-extract-token';
 
 @Injectable()
 export class WsJwtGuard implements CanActivate {

@@ -3,7 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigType } from '@nestjs/config';
 import { authConfig } from '../common/config';
 import { UsersModule } from '../users/users.module';
-import { WsJwtGuard } from './guards';
+import { WsJwtGuard } from '../common/ws';
 import { ChatController } from './chat.controller';
 import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';

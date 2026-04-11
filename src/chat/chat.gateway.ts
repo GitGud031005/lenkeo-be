@@ -15,10 +15,10 @@ import type { Adapter } from 'socket.io-adapter';
 import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
 import type { JwtPayload } from '../auth/interfaces';
-import { WsJwtGuard } from './guards';
+import { WsJwtGuard } from '../common/ws';
 import { ChatService } from './chat.service';
 import { GetChatHistoryDto, JoinChatDto, SendMessageDto } from './dto';
-import { wsExtractToken } from './utils';
+import { wsExtractToken } from '../common/ws';
 
 const corsOrigin = process.env['CORS_ORIGIN'] ?? '*';
 
