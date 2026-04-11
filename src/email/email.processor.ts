@@ -36,6 +36,11 @@ export class EmailProcessor extends WorkerHost {
     }
   }
 
+  @OnWorkerEvent('completed')
+  onCompleted(job: Job<SendOtpJobPayload>): void {
+    this.logger.log(`Job completed: ${job.name} [id=${job.id}]`);
+  }
+
   @OnWorkerEvent('failed')
   async onFailed(
     job: Job<SendOtpJobPayload> | undefined,
