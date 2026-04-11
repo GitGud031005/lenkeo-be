@@ -18,7 +18,7 @@ import type { NodeEnvConfig } from '../common/config';
 import { AuthService } from './auth.service';
 import { JwtRefreshGuard, GoogleOAuthGuard } from './guards';
 import { CurrentUser, Public } from './decorators';
-import { RegisterDto, LoginDto } from './dto';
+import { RegisterDto, LoginDto, SendOtpDto } from './dto';
 // import type { AuthTokensDto } from './dto';
 
 @Controller('auth')
@@ -57,6 +57,13 @@ export class AuthController {
   @UseGuards(GoogleOAuthGuard)
   googleLogin() {
     // Passport redirects to Google — no body needed
+  }
+
+  @Public()
+  @Post('register/send-otp')
+  async sendRegisterOtp(@Body() dto: SendOtpDto) {
+    await this.authService.sendRegisterOtp(dto.email);
+    return { message: 'OTP sent successfully' };
   }
 
   @Public()

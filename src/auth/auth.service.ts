@@ -13,6 +13,7 @@ import type { StringValue } from 'ms';
 import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
 import { UsersService } from '../users/users.service';
+import { EmailService } from '../email/email.service';
 import type { JwtPayload } from './interfaces';
 import type { AuthTokensDto, RegisterDto, LoginDto } from './dto';
 
@@ -23,6 +24,7 @@ export class AuthService {
   constructor(
     private readonly jwtService: JwtService,
     private readonly usersService: UsersService,
+    private readonly emailService: EmailService,
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
   ) {}
 
@@ -63,14 +65,22 @@ export class AuthService {
     }
   }
 
+  async sendRegisterOtp(email: string): Promise<void> {
+    const existing = await this.usersService.findByEmail(email);
+    if (existing) throw new ConflictException('Email already registered');
+    await this.emailService.sendOtp(email);
+  }
+
   async register(dto: RegisterDto, deviceInfo: string): Promise<AuthTokensDto> {
     try {
       const existing = await this.usersService.findByEmail(dto.email);
       if (existing) throw new ConflictException('Email already registered');
+      await this.emailService.verifyOtp(dto.email, dto.otpCode);
       const user = await this.usersService.createWithPassword(dto);
       return this.login(user, deviceInfo);
     } catch (error) {
       if (error instanceof ConflictException) throw error;
+      if (error instanceof BadRequestException) throw error;
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Register failed for "${dto.email}": ${message}`);
       throw new BadRequestException('Registration failed');

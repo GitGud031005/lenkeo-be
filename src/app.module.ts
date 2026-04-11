@@ -8,6 +8,7 @@ import { AppService } from './app.service';
 import {
   authConfig,
   databaseConfig,
+  emailConfig,
   minioConfig,
   nodeEnvConfig,
   payosConfig,
@@ -17,6 +18,7 @@ import {
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards';
 import { MinioModule } from './minio/minio.module';
+import { EmailModule } from './email/email.module';
 import { ChatModule } from './chat/chat.module';
 import { PaymentModule } from './payment/payment.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -32,6 +34,7 @@ import { UsersModule } from './users/users.module';
         authConfig,
         databaseConfig,
         redisConfig,
+        emailConfig,
         minioConfig,
         payosConfig,
         payosPayoutConfig,
@@ -42,6 +45,7 @@ import { UsersModule } from './users/users.module';
     PrismaModule,
     RedisModule,
     MinioModule,
+    EmailModule,
     UsersModule,
     AuthModule,
     ChatModule,

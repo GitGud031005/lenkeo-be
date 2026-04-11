@@ -111,6 +111,14 @@ export class RedisService implements OnModuleInit {
   }
 
   /**
+   * Get the remaining TTL of a key in seconds.
+   * Returns -1 if no TTL, -2 if the key does not exist.
+   */
+  async ttl(key: string): Promise<number> {
+    return this.client.ttl(key);
+  }
+
+  /**
    * Increment a numeric key by `amount` (default 1).
    */
   async incr(key: string, amount = 1): Promise<number> {
