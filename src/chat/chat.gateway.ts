@@ -16,6 +16,7 @@ import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
 import type { JwtPayload } from '../auth/interfaces';
 import { WsJwtGuard } from '../common/ws';
+import { NotificationService } from '../notification/notification.service';
 import { ChatService } from './chat.service';
 import { GetChatHistoryDto, JoinChatDto, SendMessageDto } from './dto';
 import { wsExtractToken } from '../common/ws';
@@ -32,6 +33,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   constructor(
     private readonly chatService: ChatService,
+    private readonly notificationService: NotificationService,
     private readonly jwtService: JwtService,
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
   ) {}
@@ -169,25 +171,40 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ): void {
     const adapter = this.server.adapter as unknown as Adapter;
     const chatRoomSockets = adapter.rooms.get(chatId) ?? new Set<string>();
+    const senderName = saved.sender
+      ? `${saved.sender.firstName} ${saved.sender.lastName}`.trim()
+      : 'Unknown';
 
     for (const { userId, unreadCount } of members) {
       if (userId === senderId) continue;
 
       const userRoomSockets =
         adapter.rooms.get(`user_${userId}`) ?? new Set<string>();
-      if (userRoomSockets.size === 0) continue;
 
-      const isViewingChat = [...userRoomSockets].some((sid) =>
-        chatRoomSockets.has(sid),
-      );
-      if (!isViewingChat) {
+      const isViewingChat =
+        userRoomSockets.size > 0 &&
+        [...userRoomSockets].some((sid) => chatRoomSockets.has(sid));
+
+      // WS in-app badge for online users not viewing the chat
+      if (userRoomSockets.size > 0 && !isViewingChat) {
         this.server.to(`user_${userId}`).emit('newNotification', {
           chatId,
-          senderName: saved.sender
-            ? `${saved.sender.firstName} ${saved.sender.lastName}`.trim()
-            : 'Unknown',
+          senderName,
           snippet: saved.content.substring(0, 100),
           unreadCount,
+        });
+      }
+
+      // Persistent notification + FCM push for users not viewing the chat
+      if (!isViewingChat) {
+        void this.notificationService.send({
+          receiverId: userId,
+          senderId,
+          type: 'CHAT_MESSAGE',
+          title: senderName,
+          message: saved.content.substring(0, 200),
+          relatedId: chatId,
+          link: `/chats/${chatId}`,
         });
       }
     }
