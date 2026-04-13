@@ -14,8 +14,8 @@ ALTER TABLE "payment_orders"
   ADD COLUMN IF NOT EXISTS "purpose"    "payment_order_purpose"   NOT NULL DEFAULT 'DEPOSIT',
   ADD COLUMN IF NOT EXISTS "direction"  "payment_order_direction" NOT NULL DEFAULT 'IN',
   ADD COLUMN IF NOT EXISTS "payout_id"  TEXT,
-  ADD COLUMN IF NOT EXISTS "receiver_id" UUID,
-  ADD COLUMN IF NOT EXISTS "debt_id"    UUID;
+  ADD COLUMN IF NOT EXISTS "receiver_id" TEXT,
+  ADD COLUMN IF NOT EXISTS "debt_id"    TEXT;
 
 -- AddForeignKey: receiver_id → users(id)
 ALTER TABLE "payment_orders"

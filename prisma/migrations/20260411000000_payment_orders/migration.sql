@@ -6,7 +6,7 @@ CREATE TABLE "payment_orders" (
     "id" TEXT NOT NULL,
     "user_id" TEXT NOT NULL,
     "order_code" BIGINT NOT NULL,
-    "amount" BIGINT NOT NULL,
+    "amount" INTEGER NOT NULL,
     "description" TEXT NOT NULL,
     "status" "payment_order_status" NOT NULL DEFAULT 'PENDING',
     "payment_link_id" TEXT,

@@ -9,6 +9,7 @@ import {
   authConfig,
   databaseConfig,
   emailConfig,
+  fcmConfig,
   minioConfig,
   nodeEnvConfig,
   payosConfig,
@@ -17,9 +18,11 @@ import {
 } from './common/config';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards';
+import { FcmModule } from './fcm/fcm.module';
 import { MinioModule } from './minio/minio.module';
 import { EmailModule } from './email/email.module';
 import { ChatModule } from './chat/chat.module';
+import { NotificationModule } from './notification/notification.module';
 import { PaymentModule } from './payment/payment.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
@@ -38,6 +41,7 @@ import { UsersModule } from './users/users.module';
         minioConfig,
         payosConfig,
         payosPayoutConfig,
+        fcmConfig,
       ],
       cache: true,
     }),
@@ -45,10 +49,12 @@ import { UsersModule } from './users/users.module';
     PrismaModule,
     RedisModule,
     MinioModule,
+    FcmModule,
     EmailModule,
     UsersModule,
     AuthModule,
     ChatModule,
+    NotificationModule,
     PaymentModule,
   ],
   controllers: [AppController],

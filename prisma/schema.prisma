@@ -133,6 +133,7 @@ enum NotiType {
   SESSION_TOMORROW
   SESSION_SOON
   FRIEND_REQUEST
+  CHAT_MESSAGE
   SYSTEM
 
   @@map("noti_type")
@@ -215,6 +216,7 @@ model User {
   notifications          Notification[]         @relation("NotificationReceiver")
   sentNotifications      Notification[]         @relation("NotificationSender")
   notificationSettings   UserNotificationSetting?
+  fcmTokens              FcmToken[]
   settings               UserSetting?
   stats                  UserStat?
   paymentOrders          PaymentOrder[]
@@ -547,21 +549,36 @@ model Notification {
 
 model UserNotificationSetting {
   userId           String  @id @map("user_id")
-  paymentReceived  Boolean @default(true) @map("payment_received")
-  paymentDebt      Boolean @default(true) @map("payment_debt")
-  friendRequest    Boolean @default(true) @map("friend_request")
-  sessionRequest   Boolean @default(true) @map("session_request")
-  sessionInvite    Boolean @default(true) @map("session_invite")
-  sessionAccepted  Boolean @default(true) @map("session_accepted")
-  sessionUpdate    Boolean @default(true) @map("session_update")
-  sessionCompleted Boolean @default(true) @map("session_completed")
-  sessionKicked    Boolean @default(true) @map("session_kicked")
-  sessionTomorrow  Boolean @default(true) @map("session_tomorrow")
-  sessionSoon      Boolean @default(true) @map("session_soon")
+  paymentReceived  Boolean @default(false) @map("payment_received")
+  paymentDebt      Boolean @default(false) @map("payment_debt")
+  friendRequest    Boolean @default(false) @map("friend_request")
+  sessionRequest   Boolean @default(false) @map("session_request")
+  sessionInvite    Boolean @default(false) @map("session_invite")
+  sessionAccepted  Boolean @default(false) @map("session_accepted")
+  sessionUpdate    Boolean @default(false) @map("session_update")
+  sessionCompleted Boolean @default(false) @map("session_completed")
+  sessionKicked    Boolean @default(false) @map("session_kicked")
+  sessionTomorrow  Boolean @default(false) @map("session_tomorrow")
+  sessionSoon      Boolean @default(false) @map("session_soon")
+  chatMessage      Boolean @default(false) @map("chat_message")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_notification_settings")
+}
+
+model FcmToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  deviceId  String?  @map("device_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_fcm_tokens_user")
+  @@map("fcm_tokens")
 }
 
 model UserSetting {

@@ -1,6 +1,7 @@
 export * from './auth.config';
 export * from './database.config';
 export * from './email.config';
+export * from './fcm.config';
 export * from './minio.config';
 export * from './node-env.config';
 export * from './parse-env';
