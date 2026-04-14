@@ -7,6 +7,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import * as bcrypt from 'bcryptjs';
 import type { User } from '@prisma/client';
 import type { StringValue } from 'ms';
@@ -14,7 +16,16 @@ import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
 import { UsersService } from '../users/users.service';
 import { EmailService } from '../email/email.service';
-import type { JwtPayload } from './interfaces';
+import { randomUUID } from 'crypto';
+import {
+  AUTH_QUEUE,
+  GOOGLE_STATE_KEY_PREFIX,
+  GOOGLE_STATE_TTL,
+  RESOLVE_LOCATION_JOB,
+} from './auth.constants';
+import type { ResolveLocationPayload } from './auth.processor';
+import { RedisService } from '../redis/redis.service';
+import type { JwtPayload, RequestMeta, GoogleProfile } from './interfaces';
 import type { AuthTokensDto, RegisterDto, LoginDto } from './dto';
 
 @Injectable()
@@ -25,10 +36,12 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly usersService: UsersService,
     private readonly emailService: EmailService,
+    private readonly redis: RedisService,
+    @InjectQueue(AUTH_QUEUE) private readonly authQueue: Queue,
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
   ) {}
 
-  async login(user: User, deviceInfo: string): Promise<AuthTokensDto> {
+  async login(user: User, meta: RequestMeta): Promise<AuthTokensDto> {
     try {
       const payload: JwtPayload = { sub: user.id, email: user.email };
       const [accessToken, refreshToken] = await Promise.all([
@@ -42,11 +55,27 @@ export class AuthService {
         }),
       ]);
       const hashedRefresh = await bcrypt.hash(refreshToken, 10);
-      await this.usersService.saveRefreshToken(
+      const savedToken = await this.usersService.saveRefreshToken(
         user.id,
         hashedRefresh,
-        deviceInfo,
+        meta.deviceInfo,
+        meta.ipAddress,
+        meta.location,
       );
+
+      // Resolve location from IP asynchronously — never blocks login
+      if (meta.ipAddress) {
+        await this.authQueue
+          .add(RESOLVE_LOCATION_JOB, {
+            refreshTokenId: savedToken.id,
+            ipAddress: meta.ipAddress,
+          } satisfies ResolveLocationPayload)
+          .catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.logger.warn(`Failed to enqueue geo lookup: ${msg}`);
+          });
+      }
+
       return { accessToken, refreshToken };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -71,13 +100,61 @@ export class AuthService {
     await this.emailService.sendOtp(email);
   }
 
-  async register(dto: RegisterDto, deviceInfo: string): Promise<AuthTokensDto> {
+  async googleLogin(
+    profile: GoogleProfile,
+    meta: RequestMeta,
+  ): Promise<string> {
+    const existing = await this.usersService.findByGoogleId(profile.googleId);
+    const result: AuthTokensDto | GoogleProfile = existing
+      ? await this.login(existing, meta)
+      : profile;
+    return this.createGoogleStateCode(result);
+  }
+
+  /**
+   * Store the Google OAuth result (tokens or profile) in Redis under a
+   * random one-time code. TTL = GOOGLE_STATE_TTL seconds.
+   */
+  private async createGoogleStateCode(
+    result: AuthTokensDto | GoogleProfile,
+  ): Promise<string> {
+    const code = randomUUID();
+    await this.redis.set(
+      `${GOOGLE_STATE_KEY_PREFIX}${code}`,
+      result,
+      GOOGLE_STATE_TTL,
+    );
+    return code;
+  }
+
+  /**
+   * Consume a one-time Google OAuth state code from Redis.
+   * Returns the stored tokens or profile and immediately deletes the key.
+   * Throws BadRequestException if the code is missing or expired.
+   */
+  async exchangeGoogleCode(
+    code: string,
+  ): Promise<AuthTokensDto | GoogleProfile> {
+    const key = `${GOOGLE_STATE_KEY_PREFIX}${code}`;
+    const data = await this.redis.get<AuthTokensDto | GoogleProfile>(key);
+    if (!data)
+      throw new BadRequestException('Invalid or expired Google auth code');
+    await this.redis.del(key);
+    return data;
+  }
+
+  async register(dto: RegisterDto, meta: RequestMeta): Promise<AuthTokensDto> {
     try {
       const existing = await this.usersService.findByEmail(dto.email);
       if (existing) throw new ConflictException('Email already registered');
-      await this.emailService.verifyOtp(dto.email, dto.otpCode);
-      const user = await this.usersService.createWithPassword(dto);
-      return this.login(user, deviceInfo);
+
+      // OTP verification only required for password-based registration
+      if (dto.password) {
+        await this.emailService.verifyOtp(dto.email, dto.otpCode!);
+      }
+
+      const user: User = await this.usersService.createUser(dto);
+      return this.login(user, meta);
     } catch (error) {
       if (error instanceof ConflictException) throw error;
       if (error instanceof BadRequestException) throw error;
@@ -89,7 +166,7 @@ export class AuthService {
 
   async loginWithCredentials(
     dto: LoginDto,
-    deviceInfo: string,
+    meta: RequestMeta,
   ): Promise<AuthTokensDto> {
     try {
       const user = await this.usersService.findByEmail(dto.email);
@@ -97,7 +174,7 @@ export class AuthService {
         throw new UnauthorizedException('Invalid credentials');
       const isValid = await bcrypt.compare(dto.password, user.passwordHash);
       if (!isValid) throw new UnauthorizedException('Invalid credentials');
-      return this.login(user, deviceInfo);
+      return this.login(user, meta);
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
       const message = error instanceof Error ? error.message : String(error);

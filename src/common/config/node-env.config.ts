@@ -9,6 +9,7 @@ const schema = z.object({
     .default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   CORS_ORIGIN: z.string().default('*'),
+  FRONTEND_URL: z.url().default('http://localhost:3000'),
 });
 
 export const nodeEnvConfig = registerAs('nodeEnv', () => {
@@ -18,6 +19,7 @@ export const nodeEnvConfig = registerAs('nodeEnv', () => {
     isProduction: parsed.NODE_ENV === 'production',
     port: parsed.PORT,
     corsOrigin: parsed.CORS_ORIGIN,
+    frontendUrl: parsed.FRONTEND_URL,
   };
 });
 
