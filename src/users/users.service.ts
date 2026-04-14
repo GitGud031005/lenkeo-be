@@ -1,6 +1,7 @@
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import ms from 'ms';
+import type { User } from '@prisma/client';
 import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -20,8 +21,10 @@ export class UsersService {
         email: createUserDto.email,
         firstName: createUserDto.firstName,
         lastName: createUserDto.lastName,
-        phoneNo: createUserDto.phoneNo ?? null,
-        avatarUrl: createUserDto.avatarUrl ?? null,
+        phoneNo: createUserDto.phoneNo ?? '',
+        avatarUrl: createUserDto.avatarUrl ?? '',
+        city: '',
+        dob: new Date(),
       },
     });
   }
@@ -57,35 +60,12 @@ export class UsersService {
     return this.prisma.client.user.findUnique({ where: { googleId } });
   }
 
-  async upsertFromGoogle(data: {
-    googleId: string;
-    email: string;
-    firstName: string;
-    lastName: string;
-    avatarUrl: string | null;
-  }) {
-    return this.prisma.client.user.upsert({
-      where: { googleId: data.googleId },
-      create: {
-        googleId: data.googleId,
-        email: data.email,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        avatarUrl: data.avatarUrl,
-      },
-      update: {
-        email: data.email,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        avatarUrl: data.avatarUrl,
-      },
-    });
-  }
-
   async saveRefreshToken(
     userId: string,
     hashedToken: string,
     deviceInfo: string,
+    ipAddress: string | null,
+    location: string | null,
   ) {
     // Upsert: one token per device — replace if the same device logs in again
     return this.prisma.client.refreshToken.upsert({
@@ -94,12 +74,16 @@ export class UsersService {
         userId,
         tokenHash: hashedToken,
         deviceInfo,
+        ipAddress,
+        location,
         expiresAt: new Date(
           Date.now() + ms(this.config.jwtRefreshExpiry as ms.StringValue),
         ),
       },
       update: {
         tokenHash: hashedToken,
+        ipAddress,
+        location,
         lastActive: new Date(),
         expiresAt: new Date(
           Date.now() + ms(this.config.jwtRefreshExpiry as ms.StringValue),
@@ -149,20 +133,61 @@ export class UsersService {
     throw new UnauthorizedException();
   }
 
-  async createWithPassword(data: {
+  async createUser(data: {
     email: string;
-    password: string;
     firstName: string;
-    lastName?: string | null;
-  }) {
-    const hashed = await bcrypt.hash(data.password, 10);
-    return this.prisma.client.user.create({
-      data: {
-        email: data.email,
-        passwordHash: hashed,
-        firstName: data.firstName,
-        lastName: data.lastName ?? '',
-      },
+    lastName: string;
+    password?: string;
+    googleId?: string;
+    avatarUrl: string;
+    hobbies: string[];
+    city: string;
+    favoriteDistricts: string[];
+    dob: string;
+    phoneNo: string;
+    description?: string;
+  }): Promise<User> {
+    const passwordHash = data.password
+      ? await bcrypt.hash(data.password, 10)
+      : null;
+
+    const user = await this.prisma.client.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          email: data.email,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          passwordHash: passwordHash,
+          googleId: data.googleId ?? null,
+          avatarUrl: data.avatarUrl ?? '',
+          city: data.city,
+          favoriteDistricts: data.favoriteDistricts,
+          dob: new Date(data.dob),
+          phoneNo: data.phoneNo,
+          description: data.description ?? '',
+        },
+      });
+
+      await Promise.all([
+        tx.userStat.create({ data: { userId: created.id } }),
+        tx.userSetting.create({ data: { userId: created.id } }),
+        tx.userNotificationSetting.create({ data: { userId: created.id } }),
+        ...(data.hobbies?.length
+          ? [
+              tx.userHobby.createMany({
+                data: data.hobbies.map((hobbyName) => ({
+                  userId: created.id,
+                  hobbyName,
+                })),
+                skipDuplicates: true,
+              }),
+            ]
+          : []),
+      ]);
+
+      return created;
     });
+
+    return user;
   }
 }
