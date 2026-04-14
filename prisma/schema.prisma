@@ -177,13 +177,13 @@ model User {
   // Public profile
   firstName         String   @map("first_name")
   lastName          String   @map("last_name")
-  avatarUrl         String?  @default("") @map("avatar_url")
-  dob               DateTime? @db.Date
+  avatarUrl         String   @map("avatar_url")
+  dob               DateTime @db.Date
   description       String?  @default("")
-  phoneNo           String?  @map("phone_no")
+  phoneNo           String   @map("phone_no")
 
   // Location
-  city              String?
+  city              String
   favoriteDistricts String[] @default([]) @map("favorite_districts")
 
   // Social links
@@ -602,7 +602,7 @@ model UserSetting {
 model UserStat {
   userId         String   @id @map("user_id")
   balance        Int      @default(0)
-  loyaltyScore   Int      @default(0) @map("loyalty_score") @db.SmallInt
+  loyaltyScore   Int      @default(100) @map("loyalty_score") @db.SmallInt
   sessionsJoined Int      @default(0) @map("sessions_joined")
   sessionsHosted Int      @default(0) @map("sessions_hosted")
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
