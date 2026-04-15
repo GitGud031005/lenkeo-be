@@ -1,6 +1,9 @@
 # Dùng môi trường Node.js bản 20 siêu nhẹ
 FROM node:20-alpine
 
+# sharp requires libc6-compat on Alpine
+RUN apk add --no-cache libc6-compat
+
 # Cài đặt thư mục làm việc bên trong container
 WORKDIR /usr/src/app
 

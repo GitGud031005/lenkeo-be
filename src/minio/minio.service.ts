@@ -17,6 +17,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Readable } from 'stream';
+import sharp from 'sharp';
 import { minioConfig } from '../common/config';
 import type { MinioConfig } from '../common/config';
 import { MINIO_CLIENT, MINIO_PUBLIC_CLIENT } from './minio.constants';
@@ -85,6 +86,7 @@ export class MinioService implements OnModuleInit {
 
   /**
    * Upload a file from a Buffer or stream.
+   * Images (image/*) are automatically converted to WebP before upload.
    * Returns the object name (key) stored in MinIO.
    * @throws {BadRequestException} if upload fails
    */
@@ -95,18 +97,36 @@ export class MinioService implements OnModuleInit {
     contentType = 'application/octet-stream',
   ): Promise<string> {
     try {
+      let body: Buffer | Readable = data;
+      let finalContentType = contentType;
+      let finalObjectName = objectName;
+
+      // Convert all image uploads to WebP for consistency and smaller footprint
+      if (contentType.startsWith('image/') && contentType !== 'image/webp') {
+        const input = Buffer.isBuffer(data)
+          ? data
+          : await this.streamToBuffer(data);
+        body = await this.toWebP(input);
+        finalContentType = 'image/webp';
+        // Replace the file extension with .webp
+        finalObjectName = objectName.replace(/\.[^.]+$/, '') + '.webp';
+        this.logger.debug(
+          `Converted image to WebP: ${objectName} → ${finalObjectName}`,
+        );
+      }
+
       // Old (minio SDK): await this.client.putObject(bucket, objectName, data, size, { 'Content-Type': contentType })
       await this.client.send(
         new PutObjectCommand({
           Bucket: this.config.bucket,
-          Key: objectName,
-          Body: data,
-          ContentLength: size,
-          ContentType: contentType,
+          Key: finalObjectName,
+          Body: body,
+          ContentLength: Buffer.isBuffer(body) ? body.length : undefined,
+          ContentType: finalContentType,
         }),
       );
-      this.logger.debug(`File uploaded successfully: ${objectName}`);
-      return objectName;
+      this.logger.debug(`File uploaded successfully: ${finalObjectName}`);
+      return finalObjectName;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(
@@ -115,6 +135,27 @@ export class MinioService implements OnModuleInit {
       );
       throw new BadRequestException(`Failed to upload file: ${message}`);
     }
+  }
+
+  /**
+   * Convert an image Buffer to WebP using sharp.
+   * Quality is set to 85 — good visual fidelity with ~30-50% smaller file size
+   * compared to JPEG/PNG.
+   */
+  private async toWebP(input: Buffer): Promise<Buffer> {
+    return sharp(input).webp({ quality: 85 }).toBuffer();
+  }
+
+  /**
+   * Drain a Readable stream into a Buffer.
+   */
+  private streamToBuffer(stream: Readable): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+      stream.on('end', () => resolve(Buffer.concat(chunks)));
+      stream.on('error', reject);
+    });
   }
 
   /**
