@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 import { nodeEnvConfig } from './common/config';
 import type { NodeEnvConfig } from './common/config';
+import { RedisIoAdapter } from './common/ws';
 
 // BigInt cannot be serialised by JSON.stringify by default.
 // Prisma returns BigInt for orderCode — this prevents runtime crashes.
@@ -16,6 +17,10 @@ import type { NodeEnvConfig } from './common/config';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const { port, corsOrigin } = app.get<NodeEnvConfig>(nodeEnvConfig.KEY);
+
+  const redisIoAdapter = new RedisIoAdapter(app);
+  redisIoAdapter.connectToRedis();
+  app.useWebSocketAdapter(redisIoAdapter);
 
   app.enableCors({
     origin: corsOrigin,
