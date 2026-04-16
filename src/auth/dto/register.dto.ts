@@ -2,6 +2,7 @@ import {
   IsArray,
   IsDateString,
   IsEmail,
+  IsEmpty,
   IsOptional,
   IsString,
   Length,
@@ -21,13 +22,17 @@ export class RegisterDto {
 
   // ─── Auth — one of password or googleId must be present ──────────
 
-  // Required when googleId is absent
+  // Required when googleId is absent; must not be provided together with googleId
+  @ValidateIf((o: RegisterDto) => !!o.googleId)
+  @IsEmpty({ message: 'Provide either password or googleId, not both' })
   @ValidateIf((o: RegisterDto) => !o.googleId)
   @IsString()
   @MinLength(8)
   password?: string;
 
-  // Required when password is absent
+  // Required when password is absent; must not be provided together with password
+  @ValidateIf((o: RegisterDto) => !!o.password)
+  @IsEmpty({ message: 'Provide either password or googleId, not both' })
   @ValidateIf((o: RegisterDto) => !o.password)
   @IsString()
   googleId?: string;
