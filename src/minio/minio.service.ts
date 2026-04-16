@@ -138,6 +138,62 @@ export class MinioService implements OnModuleInit {
   }
 
   /**
+   * Download an image from a remote HTTPS URL and re-upload it to MinIO.
+   *
+   * SSRF protection: only `https:` scheme and hostnames ending with
+   * `googleusercontent.com` are accepted — this method is intended solely
+   * for mirroring Google OAuth profile photos.
+   *
+   * The downloaded image passes through the same WebP conversion pipeline
+   * as regular uploads. Returns the object name (key) stored in MinIO.
+   *
+   * @throws {BadRequestException} if the URL is invalid, from a disallowed
+   *   domain, the download fails, or the upload fails.
+   */
+  async downloadAndUpload(url: string, folder: string): Promise<string> {
+    // ── SSRF protection ──────────────────────────────────────────────────
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new BadRequestException('Invalid avatar URL');
+    }
+    if (parsed.protocol !== 'https:') {
+      throw new BadRequestException('Avatar URL must use HTTPS');
+    }
+    // Only allow Google CDN hostnames (lh3.googleusercontent.com, etc.)
+    if (!parsed.hostname.endsWith('googleusercontent.com')) {
+      throw new BadRequestException('Avatar URL domain is not allowed');
+    }
+    // ─────────────────────────────────────────────────────────────────────
+
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const contentType =
+        response.headers.get('content-type')?.split(';')[0].trim() ??
+        'image/jpeg';
+      const buffer = Buffer.from(await response.arrayBuffer());
+      const ext = contentType.includes('png')
+        ? 'png'
+        : contentType.includes('gif')
+          ? 'gif'
+          : contentType.includes('webp')
+            ? 'webp'
+            : 'jpg';
+      const objectName = `${folder}/${Date.now()}-google-avatar.${ext}`;
+      return await this.upload(objectName, buffer, buffer.length, contentType);
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to download avatar from "${url}": ${message}`);
+      throw new BadRequestException(`Failed to download avatar: ${message}`);
+    }
+  }
+
+  /**
    * Convert an image Buffer to WebP using sharp.
    * Quality is set to 85 — good visual fidelity with ~30-50% smaller file size
    * compared to JPEG/PNG.

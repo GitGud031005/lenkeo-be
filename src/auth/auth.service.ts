@@ -153,7 +153,14 @@ export class AuthService {
         await this.emailService.verifyOtp(dto.email, dto.otpCode!);
       }
 
-      const user: User = await this.usersService.createUser(dto);
+      if (!dto.avatarUrl) {
+        throw new BadRequestException('Avatar URL is required');
+      }
+
+      const user: User = await this.usersService.createUser({
+        ...dto,
+        avatarUrl: dto.avatarUrl,
+      });
       return this.login(user, meta);
     } catch (error) {
       if (error instanceof ConflictException) throw error;

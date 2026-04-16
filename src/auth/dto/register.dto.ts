@@ -4,7 +4,6 @@ import {
   IsEmail,
   IsOptional,
   IsString,
-  IsUrl,
   Length,
   MinLength,
   ValidateIf,
@@ -39,8 +38,10 @@ export class RegisterDto {
   @Length(6, 6)
   otpCode?: string;
 
-  @IsUrl()
-  avatarUrl!: string;
+  // Set by the server after uploading the avatar file — not validated from request body
+  @IsOptional()
+  @IsString()
+  avatarUrl?: string;
 
   @IsArray()
   @IsString({ each: true })

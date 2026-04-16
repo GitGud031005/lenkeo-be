@@ -1,3 +1,4 @@
+/// <reference types="multer" />
 import {
   Controller,
   Get,
@@ -6,10 +7,16 @@ import {
   Query,
   Body,
   UseGuards,
+  UseInterceptors,
+  UploadedFile,
+  ParseFilePipe,
+  MaxFileSizeValidator,
+  FileTypeValidator,
   Req,
   Res,
   BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
 import type { User } from '@prisma/client';
 import ms from 'ms';
@@ -22,11 +29,17 @@ import { JwtRefreshGuard, GoogleOAuthGuard } from './guards';
 import { CurrentUser, Public } from './decorators';
 import { RegisterDto, LoginDto, SendOtpDto } from './dto';
 import type { GoogleProfile, RequestMeta } from './interfaces';
+import { MinioService } from '../minio/minio.service';
+import {
+  MAX_AVATAR_FILE_SIZE,
+  ACCEPTED_AVATAR_TYPES_REGEX,
+} from './auth.constants';
 
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
+    private readonly minioService: MinioService,
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
     @Inject(nodeEnvConfig.KEY) private readonly nodeEnv: NodeEnvConfig,
   ) {}
@@ -95,11 +108,44 @@ export class AuthController {
 
   @Public()
   @Post('register')
+  @UseInterceptors(FileInterceptor('avatar'))
   async register(
     @Body() dto: RegisterDto,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [
+          new MaxFileSizeValidator({ maxSize: MAX_AVATAR_FILE_SIZE }),
+          new FileTypeValidator({ fileType: ACCEPTED_AVATAR_TYPES_REGEX }),
+        ],
+        fileIsRequired: false,
+      }),
+    )
+    avatar: Express.Multer.File | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    if (avatar) {
+      const objectName = `avatars/${Date.now()}-${avatar.originalname}`;
+      dto.avatarUrl = await this.minioService.upload(
+        objectName,
+        avatar.buffer,
+        avatar.size,
+        avatar.mimetype,
+      );
+    } else if (dto.avatarUrl) {
+      // Google OAuth flow — download the Google CDN avatar and mirror it in MinIO
+      dto.avatarUrl = await this.minioService.downloadAndUpload(
+        dto.avatarUrl,
+        'avatars',
+      );
+    }
+
+    if (!dto.avatarUrl) {
+      throw new BadRequestException(
+        'An avatar is required. Upload a file or provide a Google avatar URL.',
+      );
+    }
+
     const tokens = await this.authService.register(dto, this.extractMeta(req));
     this.setRefreshCookie(res, tokens.refreshToken);
     return { accessToken: tokens.accessToken };
