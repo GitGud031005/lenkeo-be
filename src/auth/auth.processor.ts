@@ -69,13 +69,18 @@ export class AuthProcessor extends WorkerHost {
   }
 
   private isPrivateIp(ip: string): boolean {
+    // Strip IPv4-mapped IPv6 prefix (e.g. ::ffff:192.168.1.1 → 192.168.1.1)
+    const normalized = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+    const secondOctet = parseInt(normalized.split('.')[1] ?? '0', 10);
     return (
-      ip.startsWith('10.') ||
-      ip.startsWith('192.168.') ||
-      ip.startsWith('172.') ||
-      ip.startsWith('127.') ||
-      ip === '::1' ||
-      ip === '::ffff:127.0.0.1'
+      normalized.startsWith('10.') ||
+      normalized.startsWith('192.168.') ||
+      // RFC-1918: 172.16.0.0/12 — only 172.16–172.31 are private
+      (normalized.startsWith('172.') &&
+        secondOctet >= 16 &&
+        secondOctet <= 31) ||
+      normalized.startsWith('127.') ||
+      normalized === '::1'
     );
   }
 
