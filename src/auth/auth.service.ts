@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -136,11 +137,12 @@ export class AuthService {
     code: string,
   ): Promise<AuthTokensDto | GoogleProfile> {
     const key = `${GOOGLE_STATE_KEY_PREFIX}${code}`;
-    const data = await this.redis.get<AuthTokensDto | GoogleProfile>(key);
-    if (!data)
+    // Atomic GET+DEL — prevents race condition where two concurrent requests
+    // both receive the stored data from a separate get/del pair.
+    const raw = await this.redis.getClient().getdel(key);
+    if (!raw)
       throw new BadRequestException('Invalid or expired Google auth code');
-    await this.redis.del(key);
-    return data;
+    return JSON.parse(raw) as AuthTokensDto | GoogleProfile;
   }
 
   async register(dto: RegisterDto, meta: RequestMeta): Promise<AuthTokensDto> {
@@ -163,8 +165,7 @@ export class AuthService {
       });
       return this.login(user, meta);
     } catch (error) {
-      if (error instanceof ConflictException) throw error;
-      if (error instanceof BadRequestException) throw error;
+      if (error instanceof HttpException) throw error;
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Register failed for "${dto.email}": ${message}`);
       throw new BadRequestException('Registration failed');
