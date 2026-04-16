@@ -4,9 +4,8 @@ import ms from 'ms';
 import type { User } from '@prisma/client';
 import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { UpdateUserDto } from './dto';
+import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class UsersService {
@@ -14,20 +13,6 @@ export class UsersService {
     private readonly prisma: PrismaService,
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
   ) {}
-
-  async create(createUserDto: CreateUserDto) {
-    return this.prisma.client.user.create({
-      data: {
-        email: createUserDto.email,
-        firstName: createUserDto.firstName,
-        lastName: createUserDto.lastName,
-        phoneNo: createUserDto.phoneNo ?? '',
-        avatarUrl: createUserDto.avatarUrl ?? '',
-        city: '',
-        dob: new Date(),
-      },
-    });
-  }
 
   async findAll() {
     return this.prisma.client.user.findMany();
@@ -43,12 +28,6 @@ export class UsersService {
     return this.prisma.client.user.update({
       where: { id },
       data: updateUserDto,
-    });
-  }
-
-  async remove(id: string) {
-    return this.prisma.client.user.delete({
-      where: { id },
     });
   }
 
@@ -172,7 +151,7 @@ export class UsersService {
         tx.userStat.create({ data: { userId: created.id } }),
         tx.userSetting.create({ data: { userId: created.id } }),
         tx.userNotificationSetting.create({ data: { userId: created.id } }),
-        ...(data.hobbies?.length
+        ...(data.hobbies.length
           ? [
               tx.userHobby.createMany({
                 data: data.hobbies.map((hobbyName) => ({
