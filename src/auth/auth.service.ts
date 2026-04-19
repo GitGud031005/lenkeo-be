@@ -105,11 +105,23 @@ export class AuthService {
     profile: GoogleProfile,
     meta: RequestMeta,
   ): Promise<string> {
-    const existing = await this.usersService.findByGoogleId(profile.googleId);
-    const result: AuthTokensDto | GoogleProfile = existing
-      ? await this.login(existing, meta)
-      : profile;
-    return this.createGoogleStateCode(result);
+    const existingByGoogleId = await this.usersService.findByGoogleId(
+      profile.googleId,
+    );
+    if (existingByGoogleId) {
+      return this.createGoogleStateCode(
+        await this.login(existingByGoogleId, meta),
+      );
+    }
+
+    const existingByEmail = await this.usersService.findByEmail(profile.email);
+    if (existingByEmail) {
+      throw new ConflictException(
+        'This email is already registered with password login',
+      );
+    }
+
+    return this.createGoogleStateCode(profile);
   }
 
   /**

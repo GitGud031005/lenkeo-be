@@ -179,8 +179,9 @@ export class AuthController {
       profile,
       this.extractMeta(req),
     );
-    // Redirect to FE with only the opaque code — no tokens or PII in the URL
-    res.redirect(`${this.nodeEnv.frontendUrl}/signup?code=${code}`);
+    // Redirect to a neutral FE callback route; the frontend decides whether
+    // to continue with login or registration after exchanging the code.
+    res.redirect(`${this.nodeEnv.frontendUrl}/oauth/callback?code=${code}`);
   }
 
   /**
