@@ -1,0 +1,48 @@
+# ──────────────────────────────────────────────
+# Stage 1 — Builder
+# Install all deps, generate Prisma client, compile TypeScript
+# ──────────────────────────────────────────────
+FROM node:20-alpine AS builder
+
+# sharp requires libc6-compat on Alpine
+RUN apk add --no-cache libc6-compat
+
+WORKDIR /usr/src/app
+
+COPY package*.json ./
+RUN npm ci
+
+COPY . .
+
+# Generate Prisma client (writes to node_modules/.prisma)
+RUN npx prisma generate
+
+# Compile NestJS → dist/
+RUN npm run build
+
+# ──────────────────────────────────────────────
+# Stage 2 — Runner
+# Production-only deps + compiled output
+# ──────────────────────────────────────────────
+FROM node:20-alpine AS runner
+
+RUN apk add --no-cache libc6-compat
+
+WORKDIR /usr/src/app
+
+# Install production dependencies only (no devDependencies)
+COPY package*.json ./
+RUN npm ci --omit=dev
+
+# Copy compiled output from builder
+COPY --from=builder /usr/src/app/dist ./dist
+
+# Copy generated Prisma engine (prisma generate writes here at build time)
+COPY --from=builder /usr/src/app/node_modules/.prisma ./node_modules/.prisma
+
+# Copy Prisma schema (needed for migrations at runtime if applicable)
+COPY prisma ./prisma
+
+EXPOSE 3001
+
+CMD ["node", "dist/main"]

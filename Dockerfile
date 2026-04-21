@@ -11,7 +11,7 @@ WORKDIR /usr/src/app
 COPY package*.json ./
 
 # Cài đặt thư viện
-RUN npm install
+RUN npm ci
 
 # Copy toàn bộ code vào
 COPY . .
