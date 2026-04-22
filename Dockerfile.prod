@@ -42,8 +42,9 @@ COPY --from=builder /usr/src/app/dist ./dist
 # Copy generated Prisma engine (prisma generate writes here at build time)
 COPY --from=builder /usr/src/app/node_modules/.prisma ./node_modules/.prisma
 
-# Copy Prisma schema (needed for migrations at runtime if applicable)
+# Copy Prisma schema + config (needed for prisma migrate deploy at runtime)
 COPY prisma ./prisma
+COPY prisma.config.ts ./
 
 EXPOSE 3001
 
