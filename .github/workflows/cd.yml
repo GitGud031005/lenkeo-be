@@ -1,0 +1,194 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+
+env:
+  REGISTRY: ghcr.io
+  # e.g. ghcr.io/gitgud031005/lenkeo-be
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  # ──────────────────────────────────────────────────────────────
+  # Job 1 — Build the production Docker image and push to GHCR
+  # ──────────────────────────────────────────────────────────────
+  build-and-push:
+    name: Build & Push Docker Image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # needed to push to ghcr.io
+
+    outputs:
+      image: ${{ steps.meta.outputs.tags }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata (tags + labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            # Tag with the short commit SHA (e.g. sha-a1b2c3d)
+            type=sha,prefix=sha-
+            # Always overwrite the 'latest' tag on main
+            type=raw,value=latest
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.prod
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Cache layers between runs using GitHub Actions cache
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ──────────────────────────────────────────────────────────────
+  # Job 2 — Deploy to the server via SSH
+  #
+  # Required GitHub Actions Secrets (repo Settings → Secrets and variables → Actions):
+  #
+  # ┌─ Infrastructure ──────────────────────────────────────────────────────┐
+  # │  DEPLOY_HOST        IP or hostname of the VPS                         │
+  # │  DEPLOY_USER        SSH username (e.g. ubuntu, deploy)                │
+  # │  DEPLOY_KEY         Private SSH key (PEM / OpenSSH format)            │
+  # │  DEPLOY_PATH        Absolute path to the project on the server        │
+  # │                     e.g. /home/ubuntu/lenkeo-be                       │
+  # ├─ App env vars (written to .env on the server) ────────────────────────┤
+  # │  NODE_ENV           CORS_ORIGIN        FRONTEND_URL                   │
+  # │  PORT                                                                  │
+  # │  DB_USER            DB_PASSWORD        DATABASE_URL                   │
+  # │  REDIS_HOST         REDIS_PORT         REDIS_PASSWORD                 │
+  # │  JWT_SECRET         JWT_REFRESH_SECRET                                │
+  # │  JWT_ACCESS_EXPIRY  JWT_REFRESH_EXPIRY                                │
+  # │  GOOGLE_CLIENT_ID   GOOGLE_CLIENT_SECRET  GOOGLE_CALLBACK_URL        │
+  # │  EMAIL_HOST         EMAIL_PORT         EMAIL_USER                     │
+  # │  EMAIL_PASSWORD     EMAIL_FROM_NAME                                   │
+  # │  MINIO_ROOT_USER    MINIO_ROOT_PASSWORD                               │
+  # │  MINIO_ENDPOINT     MINIO_PUBLIC_ENDPOINT  MINIO_PORT                │
+  # │  MINIO_USE_SSL      MINIO_REGION       MINIO_ACCESS_KEY               │
+  # │  MINIO_SECRET_KEY   MINIO_BUCKET_NAME                                 │
+  # │  PAYOS_CLIENT_ID    PAYOS_API_KEY      PAYOS_CHECKSUM_KEY             │
+  # │  PAYOS_PAYOUT_CLIENT_ID  PAYOS_PAYOUT_API_KEY  PAYOS_PAYOUT_CHECKSUM_KEY │
+  # │  FCM_PROJECT_ID     FCM_CLIENT_EMAIL   FCM_PRIVATE_KEY                │
+  # │  FCM_ICON_URL       (optional)                                        │
+  # └───────────────────────────────────────────────────────────────────────┘
+  # ──────────────────────────────────────────────────────────────
+  deploy:
+    name: Deploy
+    needs: build-and-push
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── Resolve the exact SHA-tagged image built in the previous job ──────
+      - name: Resolve image tag
+        id: image
+        run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          echo "tag=ghcr.io/${{ github.repository }}:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      # ── Write .env + pull image + migrate + restart ───────────────────────
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_KEY }}
+          # envs passes the resolved image tag into the remote script
+          envs: IMAGE_TAG
+          script_stop: true   # abort on first error
+          script: |
+            set -e
+            cd ${{ secrets.DEPLOY_PATH }}
+
+            # ── 1. Write .env from GitHub secrets ───────────────────────────
+            # The heredoc is expanded locally by the SSH action before sending,
+            # so each secret value is substituted safely server-side.
+            cat > .env << 'ENVEOF'
+            NODE_ENV=${{ secrets.NODE_ENV }}
+            PORT=${{ secrets.PORT }}
+            CORS_ORIGIN=${{ secrets.CORS_ORIGIN }}
+            FRONTEND_URL=${{ secrets.FRONTEND_URL }}
+
+            DB_USER=${{ secrets.DB_USER }}
+            DB_PASSWORD=${{ secrets.DB_PASSWORD }}
+            DATABASE_URL=${{ secrets.DATABASE_URL }}
+
+            REDIS_HOST=${{ secrets.REDIS_HOST }}
+            REDIS_PORT=${{ secrets.REDIS_PORT }}
+            REDIS_PASSWORD=${{ secrets.REDIS_PASSWORD }}
+
+            JWT_SECRET=${{ secrets.JWT_SECRET }}
+            JWT_REFRESH_SECRET=${{ secrets.JWT_REFRESH_SECRET }}
+            JWT_ACCESS_EXPIRY=${{ secrets.JWT_ACCESS_EXPIRY }}
+            JWT_REFRESH_EXPIRY=${{ secrets.JWT_REFRESH_EXPIRY }}
+
+            GOOGLE_CLIENT_ID=${{ secrets.GOOGLE_CLIENT_ID }}
+            GOOGLE_CLIENT_SECRET=${{ secrets.GOOGLE_CLIENT_SECRET }}
+            GOOGLE_CALLBACK_URL=${{ secrets.GOOGLE_CALLBACK_URL }}
+
+            EMAIL_HOST=${{ secrets.EMAIL_HOST }}
+            EMAIL_PORT=${{ secrets.EMAIL_PORT }}
+            EMAIL_USER=${{ secrets.EMAIL_USER }}
+            EMAIL_PASSWORD=${{ secrets.EMAIL_PASSWORD }}
+            EMAIL_FROM_NAME=${{ secrets.EMAIL_FROM_NAME }}
+
+            MINIO_REGION=${{ secrets.MINIO_REGION }}
+            MINIO_ACCESS_KEY=${{ secrets.MINIO_ACCESS_KEY }}
+            MINIO_SECRET_KEY=${{ secrets.MINIO_SECRET_KEY }}
+            MINIO_BUCKET_NAME=${{ secrets.MINIO_BUCKET_NAME }}
+
+            PAYOS_CLIENT_ID=${{ secrets.PAYOS_CLIENT_ID }}
+            PAYOS_API_KEY=${{ secrets.PAYOS_API_KEY }}
+            PAYOS_CHECKSUM_KEY=${{ secrets.PAYOS_CHECKSUM_KEY }}
+
+            PAYOS_PAYOUT_CLIENT_ID=${{ secrets.PAYOS_PAYOUT_CLIENT_ID }}
+            PAYOS_PAYOUT_API_KEY=${{ secrets.PAYOS_PAYOUT_API_KEY }}
+            PAYOS_PAYOUT_CHECKSUM_KEY=${{ secrets.PAYOS_PAYOUT_CHECKSUM_KEY }}
+
+            FCM_PROJECT_ID=${{ secrets.FCM_PROJECT_ID }}
+            FCM_CLIENT_EMAIL=${{ secrets.FCM_CLIENT_EMAIL }}
+            FCM_PRIVATE_KEY=${{ secrets.FCM_PRIVATE_KEY }}
+            FCM_ICON_URL=${{ secrets.FCM_ICON_URL }}
+            ENVEOF
+
+            # ── 2. Authenticate with GHCR and pull the new image ────────────
+            echo "${{ secrets.GITHUB_TOKEN }}" | \
+              docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            docker pull ${{ steps.image.outputs.tag }}
+
+            # ── 3. Run Prisma migrations (one-shot container, then removed) ──
+            # Runs against the live database before the new app starts.
+            docker run --rm \
+              --env-file .env \
+              --network "$(basename ${{ secrets.DEPLOY_PATH }})_internal" \
+              --entrypoint npx \
+              ${{ steps.image.outputs.tag }} \
+              prisma migrate deploy
+
+            # ── 4. Recreate the 3 API replicas + Nginx with the new image ───
+            # Infrastructure (postgres, redis, minio) is left untouched.
+            API_IMAGE=${{ steps.image.outputs.tag }} \
+              docker compose -f docker-compose.prod.yml \
+              up -d --no-deps --force-recreate \
+              nestjs-api-1 nestjs-api-2 nestjs-api-3 nginx
+
+            # ── 5. Remove dangling images to reclaim disk space ──────────────
+            docker image prune -f
