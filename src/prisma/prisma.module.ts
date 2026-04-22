@@ -13,7 +13,10 @@ import { PrismaService } from './prisma.service';
       provide: PRISMA_CLIENT,
       inject: [databaseConfig.KEY],
       useFactory: (config: ConfigType<typeof databaseConfig>): PrismaClient => {
-        const adapter = new PrismaPg({ connectionString: config.url });
+        const adapter = new PrismaPg({
+          connectionString: config.url,
+          ssl: { rejectUnauthorized: false },
+        });
         return new PrismaClient({ adapter });
       },
     },
