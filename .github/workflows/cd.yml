@@ -6,8 +6,6 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  # e.g. ghcr.io/gitgud031005/lenkeo-be
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   # ──────────────────────────────────────────────────────────────
@@ -27,6 +25,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Docker image names must be all lowercase; github.repository may have uppercase chars
+      - name: Set lowercase image name
+        id: image-name
+        run: echo "value=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -38,7 +41,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.REGISTRY }}/${{ steps.image-name.outputs.value }}
           tags: |
             # Tag with the short commit SHA (e.g. sha-a1b2c3d)
             type=sha,prefix=sha-
@@ -102,7 +105,7 @@ jobs:
         id: image
         run: |
           SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
-          echo "tag=ghcr.io/${{ github.repository }}:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=${{ env.REGISTRY }}/${GITHUB_REPOSITORY,,}:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       # ── Write .env + pull image + migrate + restart ───────────────────────
       - name: Deploy via SSH
