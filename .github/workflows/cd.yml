@@ -201,15 +201,14 @@ jobs:
               ${{ steps.image.outputs.tag }} \
               prisma migrate deploy
 
-            # ── 4. Recreate the 3 API replicas with the new image ────────────
+            # ── 4. Recreate the 3 API replicas + nginx with the new image ────
             # Infrastructure (postgres, redis) is left untouched.
-            # Nginx is NOT listed here — it depends on all 3 API services being
-            # healthy (depends_on: condition: service_healthy), so Compose will
-            # start/keep it running automatically after the APIs come up.
+            # nginx is explicitly listed so it is (re)started after the APIs
+            # become healthy — Compose waits on service_healthy before nginx.
             API_IMAGE=${{ steps.image.outputs.tag }} \
               docker compose -f docker-compose.prod.yml \
               up -d --force-recreate \
-              nestjs-api-1 nestjs-api-2 nestjs-api-3
+              nestjs-api-1 nestjs-api-2 nestjs-api-3 nginx
 
             # ── 5. Remove dangling images to reclaim disk space ──────────────
             docker image prune -f
