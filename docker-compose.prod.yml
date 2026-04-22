@@ -68,10 +68,12 @@ services:
 
 # ── Networks ──────────────────────────────────────────────────────────────────
 networks:
-  # All services communicate on this isolated network.
-  # Only Nginx publishes ports to the host.
+  # Declared as external so Compose uses the pre-existing network created by
+  # docker-compose.yml (dev/infra stack) instead of trying to manage it.
+  # The network name on the host is lenkeo-be_internal.
   internal:
-    driver: bridge
+    external: true
+    name: lenkeo-be_internal
 
 # ── Named volumes (data persists across container restarts) ───────────────────
 volumes:
