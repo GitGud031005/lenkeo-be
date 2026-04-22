@@ -56,8 +56,19 @@ export class MinioService implements OnModuleInit {
         }
         if (!exists) {
           // Old (minio SDK): await this.client.makeBucket(this.config.bucket)
+          // AWS S3 requires LocationConstraint for all regions except us-east-1
           await this.client.send(
-            new CreateBucketCommand({ Bucket: this.config.bucket }),
+            new CreateBucketCommand({
+              Bucket: this.config.bucket,
+              ...(this.config.region !== 'us-east-1'
+                ? {
+                    CreateBucketConfiguration: {
+                      LocationConstraint: this.config
+                        .region as import('@aws-sdk/client-s3').BucketLocationConstraint,
+                    },
+                  }
+                : {}),
+            }),
           );
           this.logger.log(`Bucket "${this.config.bucket}" created.`);
         } else {
