@@ -10,7 +10,7 @@ RUN apk add --no-cache libc6-compat
 WORKDIR /usr/src/app
 
 COPY package*.json ./
-RUN npm ci
+RUN HUSKY=0 npm ci
 
 COPY . .
 
@@ -31,8 +31,9 @@ RUN apk add --no-cache libc6-compat
 WORKDIR /usr/src/app
 
 # Install production dependencies only (no devDependencies)
+# HUSKY=0 prevents the `prepare` script from trying to run husky (a devDependency)
 COPY package*.json ./
-RUN npm ci --omit=dev
+RUN HUSKY=0 npm ci --omit=dev
 
 # Copy compiled output from builder
 COPY --from=builder /usr/src/app/dist ./dist
