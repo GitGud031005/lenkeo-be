@@ -4,7 +4,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { minioConfig } from '../common/config';
 import { MINIO_CLIENT, MINIO_PUBLIC_CLIENT } from './minio.constants';
 import { MinioService } from './minio.service';
-import { MinioController } from './minio.controller';
+// import { MinioController } from './minio.controller';
 
 // NOTE: MinIO is S3-compatible. We use the AWS SDK S3Client pointed at the
 // MinIO endpoint via `endpoint` + `forcePathStyle: true`.
@@ -94,7 +94,7 @@ function buildS3Client(
     },
     MinioService,
   ],
-  controllers: [MinioController],
+  // controllers: [MinioController],
   exports: [MinioService],
 })
 export class MinioModule {}
