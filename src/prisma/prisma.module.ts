@@ -13,8 +13,12 @@ import { PrismaService } from './prisma.service';
       provide: PRISMA_CLIENT,
       inject: [databaseConfig.KEY],
       useFactory: (config: ConfigType<typeof databaseConfig>): PrismaClient => {
+        // Strip sslmode from the URL — ssl is handled explicitly below so the
+        // pg driver doesn't override rejectUnauthorized via the query string.
+        const url = new URL(config.url);
+        url.searchParams.delete('sslmode');
         const adapter = new PrismaPg({
-          connectionString: config.url,
+          connectionString: url.toString(),
           ssl: { rejectUnauthorized: false },
         });
         return new PrismaClient({ adapter });
