@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import type { MessageType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,33 +30,61 @@ export class ChatService {
 
   /**
    * Persists a new message and returns it with sender info.
-   * NOTE: DB triggers automatically update Chat.lastContent/lastMsgSentAt
-   * and ChatMember.unreadCount — do NOT update those here.
+   * Also updates Chat last-message fields and increments unreadCount for
+   * all members except the sender — all in one transaction.
    */
   async saveMessage(
     chatId: string,
     senderId: string,
     content: string,
     type: MessageType = 'TEXT',
+    replyTo?: string,
+    mediaUrl?: string,
   ) {
     try {
-      return await this.prisma.client.message.create({
-        data: {
-          chatId,
-          senderId,
-          content,
-          type,
-        },
-        include: {
-          sender: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              avatarUrl: true,
+      return await this.prisma.client.$transaction(async (tx) => {
+        const message = await tx.message.create({
+          data: {
+            chatId,
+            senderId,
+            content,
+            type,
+            ...(replyTo ? { replyTo } : {}),
+            ...(mediaUrl ? { mediaUrl } : {}),
+          },
+          include: {
+            sender: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                avatarUrl: true,
+              },
             },
           },
-        },
+        });
+
+        const senderName = message.sender
+          ? `${message.sender.firstName} ${message.sender.lastName}`.trim()
+          : 'Unknown';
+
+        await tx.chat.update({
+          where: { id: chatId },
+          data: {
+            lastContent: content,
+            lastSenderId: senderId,
+            lastSenderName: senderName,
+            lastMsgType: type,
+            lastMsgSentAt: message.createdAt,
+          },
+        });
+
+        await tx.chatMember.updateMany({
+          where: { chatId, userId: { not: senderId } },
+          data: { unreadCount: { increment: 1 } },
+        });
+
+        return message;
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -108,11 +137,11 @@ export class ChatService {
 
   /**
    * Returns all chats the user belongs to, with peer members' basic info,
-   * sorted by most recent message first.
+   * sorted by most recent message first. Includes current user's unreadCount.
    */
   async getInbox(userId: string) {
     try {
-      return await this.prisma.client.chat.findMany({
+      const chats = await this.prisma.client.chat.findMany({
         where: { members: { some: { userId } } },
         select: {
           id: true,
@@ -123,13 +152,26 @@ export class ChatService {
           lastMsgSentAt: true,
           lastSenderName: true,
           lastMsgType: true,
-          // Exclude the requesting user so the frontend gets the other participants
           members: {
-            where: { userId: { not: userId } },
-            select: { userId: true, displayName: true, avatarUrl: true },
+            select: {
+              userId: true,
+              displayName: true,
+              avatarUrl: true,
+              isAdmin: true,
+              unreadCount: true,
+            },
           },
         },
         orderBy: { lastMsgSentAt: { sort: 'desc', nulls: 'last' } },
+      });
+
+      return chats.map((chat) => {
+        const myMember = chat.members.find((m) => m.userId === userId);
+        return {
+          ...chat,
+          unreadCount: myMember?.unreadCount ?? 0,
+          members: chat.members.filter((m) => m.userId !== userId),
+        };
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -205,7 +247,7 @@ export class ChatService {
               displayName: user
                 ? `${user.firstName} ${user.lastName}`.trim()
                 : 'Unknown',
-              avatarUrl: user?.avatarUrl ?? null,
+              avatarUrl: user?.avatarUrl ?? '',
               isAdmin: uid === creatorId,
             };
           }),
@@ -217,6 +259,211 @@ export class ChatService {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`Failed to create chat: ${message}`);
       throw new BadRequestException('Failed to create chat');
+    }
+  }
+
+  // ─────────────── Phase 2 — additional REST endpoint helpers ───────────────
+
+  /** Returns chat detail with all members' info. Caller must be a member. */
+  async getChatDetail(chatId: string, userId: string) {
+    try {
+      const isMember = await this.isChatMember(chatId, userId);
+      if (!isMember) throw new ForbiddenException('Access denied to this chat');
+
+      const chat = await this.prisma.client.chat.findUnique({
+        where: { id: chatId },
+        select: {
+          id: true,
+          type: true,
+          groupName: true,
+          groupAvatar: true,
+          lastContent: true,
+          lastMsgSentAt: true,
+          lastSenderName: true,
+          lastMsgType: true,
+          members: {
+            select: {
+              userId: true,
+              displayName: true,
+              avatarUrl: true,
+              isAdmin: true,
+              unreadCount: true,
+              joinedAt: true,
+            },
+          },
+        },
+      });
+
+      if (!chat) throw new NotFoundException('Chat not found');
+      return chat;
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
+      if (error instanceof NotFoundException) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to get chat detail: ${message}`);
+      throw new BadRequestException('Failed to get chat detail');
+    }
+  }
+
+  /**
+   * Adds a user to a group chat. Only admins may add members.
+   * The new member's displayName and avatarUrl are read from their User record.
+   */
+  async addMember(chatId: string, adminId: string, targetUserId: string) {
+    try {
+      const adminMember = await this.prisma.client.chatMember.findUnique({
+        where: { chatId_userId: { chatId, userId: adminId } },
+        select: { isAdmin: true },
+      });
+      if (!adminMember) throw new ForbiddenException('Access denied');
+      if (!adminMember.isAdmin)
+        throw new ForbiddenException('Only admins can add members');
+
+      const alreadyMember = await this.isChatMember(chatId, targetUserId);
+      if (alreadyMember)
+        throw new BadRequestException('User is already a member of this chat');
+
+      const user = await this.prisma.client.user.findUnique({
+        where: { id: targetUserId },
+        select: { firstName: true, lastName: true, avatarUrl: true },
+      });
+      if (!user) throw new NotFoundException('User not found');
+
+      return await this.prisma.client.chatMember.create({
+        data: {
+          chatId,
+          userId: targetUserId,
+          displayName: `${user.firstName} ${user.lastName}`.trim(),
+          avatarUrl: user.avatarUrl ?? '',
+          isAdmin: false,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof BadRequestException ||
+        error instanceof NotFoundException
+      )
+        throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to add member: ${message}`);
+      throw new BadRequestException('Failed to add member');
+    }
+  }
+
+  /**
+   * Removes a member from a group chat.
+   * Admins can remove anyone; a member can remove only themselves (leave).
+   */
+  async removeMember(
+    chatId: string,
+    requesterId: string,
+    targetUserId: string,
+  ) {
+    try {
+      const requesterMember = await this.prisma.client.chatMember.findUnique({
+        where: { chatId_userId: { chatId, userId: requesterId } },
+        select: { isAdmin: true },
+      });
+      if (!requesterMember) throw new ForbiddenException('Access denied');
+
+      if (!requesterMember.isAdmin && requesterId !== targetUserId) {
+        throw new ForbiddenException('Only admins can remove other members');
+      }
+
+      await this.prisma.client.chatMember.delete({
+        where: { chatId_userId: { chatId, userId: targetUserId } },
+      });
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof BadRequestException
+      )
+        throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to remove member: ${message}`);
+      throw new BadRequestException('Failed to remove member');
+    }
+  }
+
+  /** Updates group name / avatar. Only admins may do this. */
+  async updateChat(
+    chatId: string,
+    adminId: string,
+    data: { groupName?: string; groupAvatar?: string },
+  ) {
+    try {
+      const adminMember = await this.prisma.client.chatMember.findUnique({
+        where: { chatId_userId: { chatId, userId: adminId } },
+        select: { isAdmin: true },
+      });
+      if (!adminMember) throw new ForbiddenException('Access denied');
+      if (!adminMember.isAdmin)
+        throw new ForbiddenException('Only admins can update the chat');
+
+      return await this.prisma.client.chat.update({
+        where: { id: chatId },
+        data,
+      });
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof BadRequestException
+      )
+        throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to update chat: ${message}`);
+      throw new BadRequestException('Failed to update chat');
+    }
+  }
+
+  /**
+   * Soft-deletes a message (sets isDeleted = true).
+   * Only the message sender may delete their own message.
+   */
+  async deleteMessage(chatId: string, messageId: string, userId: string) {
+    try {
+      const msg = await this.prisma.client.message.findUnique({
+        where: { id: messageId },
+        select: { senderId: true, chatId: true },
+      });
+      if (!msg) throw new NotFoundException('Message not found');
+      if (msg.chatId !== chatId)
+        throw new ForbiddenException('Message does not belong to this chat');
+      if (msg.senderId !== userId)
+        throw new ForbiddenException("Cannot delete another user's message");
+
+      return await this.prisma.client.message.update({
+        where: { id: messageId },
+        data: { isDeleted: true, deletedAt: new Date() },
+      });
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof NotFoundException
+      )
+        throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to delete message: ${message}`);
+      throw new BadRequestException('Failed to delete message');
+    }
+  }
+
+  /** Resets the caller's unreadCount for a chat to 0. */
+  async markRead(chatId: string, userId: string) {
+    try {
+      const isMember = await this.isChatMember(chatId, userId);
+      if (!isMember) throw new ForbiddenException('Access denied to this chat');
+
+      await this.prisma.client.chatMember.update({
+        where: { chatId_userId: { chatId, userId } },
+        data: { unreadCount: 0 },
+      });
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to mark chat as read: ${message}`);
+      throw new BadRequestException('Failed to mark chat as read');
     }
   }
 }

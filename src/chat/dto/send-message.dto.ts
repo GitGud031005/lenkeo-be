@@ -18,4 +18,12 @@ export class SendMessageDto {
   @IsOptional()
   @IsEnum(MessageType)
   type?: MessageType;
+
+  @IsOptional()
+  @IsUUID()
+  replyTo?: string;
+
+  @IsOptional()
+  @IsString()
+  mediaUrl?: string;
 }

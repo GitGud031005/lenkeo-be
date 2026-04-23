@@ -11,7 +11,6 @@ import {
 } from '@nestjs/websockets';
 import { JwtService } from '@nestjs/jwt';
 import type { Socket, Namespace } from 'socket.io';
-import type { Adapter } from 'socket.io-adapter';
 import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
 import type { JwtPayload } from '../auth/interfaces';
@@ -112,14 +111,28 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         senderId,
         dto.content,
         dto.type,
+        dto.replyTo,
+        dto.mediaUrl,
       );
 
-      this.server.to(dto.chatId).emit('newMessage', savedMessage);
+      // FE expects 'message:new'
+      this.server.to(dto.chatId).emit('message:new', savedMessage);
 
       const members = await this.chatService.getChatMembersForNotification(
         dto.chatId,
       );
-      this.dispatchNotifications(dto.chatId, senderId, savedMessage, members);
+      this.dispatchNotifications(
+        dto.chatId,
+        senderId,
+        savedMessage,
+        members,
+      ).catch((err: unknown) => {
+        this.logger.error(
+          `dispatchNotifications failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(`sendMessage failed: ${message}`);
@@ -152,6 +165,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  /** Emit an event to all sockets in a chat room (used by REST endpoints). */
+  emitToChat(chatId: string, event: string, data: unknown): void {
+    this.server.to(chatId).emit(event, data);
+  }
+
   private getUserId(client: Socket): string {
     const userId = (client.data as Record<string, unknown>).userId;
     if (typeof userId !== 'string') {
@@ -160,7 +178,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return userId;
   }
 
-  private dispatchNotifications(
+  /**
+   * Sends in-app badge + FCM push to members who are NOT currently viewing
+   * the chat. Uses fetchSockets() so presence checks work across all server
+   * instances with the Redis adapter.
+   */
+  private async dispatchNotifications(
     chatId: string,
     senderId: string,
     saved: {
@@ -168,9 +191,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       sender: { firstName: string; lastName: string } | null;
     },
     members: { userId: string; unreadCount: number }[],
-  ): void {
-    const adapter = this.server.adapter as unknown as Adapter;
-    const chatRoomSockets = adapter.rooms.get(chatId) ?? new Set<string>();
+  ): Promise<void> {
     const senderName = saved.sender
       ? `${saved.sender.firstName} ${saved.sender.lastName}`.trim()
       : 'Unknown';
@@ -178,15 +199,17 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     for (const { userId, unreadCount } of members) {
       if (userId === senderId) continue;
 
-      const userRoomSockets =
-        adapter.rooms.get(`user_${userId}`) ?? new Set<string>();
+      // fetchSockets() works across all instances with the Redis adapter.
+      // A socket is "viewing the chat" when it is joined to the user's
+      // personal room AND the chat room simultaneously.
+      const userSockets = await this.server.in(`user_${userId}`).fetchSockets();
 
+      const isOnline = userSockets.length > 0;
       const isViewingChat =
-        userRoomSockets.size > 0 &&
-        [...userRoomSockets].some((sid) => chatRoomSockets.has(sid));
+        isOnline && userSockets.some((s) => s.rooms.has(chatId));
 
-      // WS in-app badge for online users not viewing the chat
-      if (userRoomSockets.size > 0 && !isViewingChat) {
+      // In-app badge for online users not viewing the chat
+      if (isOnline && !isViewingChat) {
         this.server.to(`user_${userId}`).emit('newNotification', {
           chatId,
           senderName,

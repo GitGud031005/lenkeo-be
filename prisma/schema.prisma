@@ -431,7 +431,7 @@ model ChatMember {
   chatId      String   @map("chat_id")
   userId      String   @map("user_id")
   displayName String   @map("display_name")
-  avatarUrl   String?  @map("avatar_url")
+  avatarUrl   String   @map("avatar_url")
   isAdmin     Boolean  @default(false) @map("is_admin")
   unreadCount Int      @default(0) @map("unread_count")
   joinedAt    DateTime @default(now()) @map("joined_at") @db.Timestamptz
