@@ -1,4 +1,12 @@
-import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import ms from 'ms';
 import type { User } from '@prisma/client';
@@ -7,8 +15,43 @@ import type { AuthConfig } from '../common/config';
 import { UpdateUserDto } from './dto';
 import { PrismaService } from '../prisma/prisma.service';
 
+type PublicProfileResponse = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  avatarURL: string;
+  hobbies: string[];
+  dob: string;
+  description: string;
+  phoneNo: string | null;
+  email: string | null;
+  socials: unknown;
+  city: string;
+  favoriteDistricts: string[];
+  joinedAt: string;
+  friendCount: number;
+  sessionCount: number;
+  sessionsHosted: number;
+  isFriend: boolean;
+  isPending: boolean;
+  mutualFriends: number;
+  loyaltyScore: number;
+};
+
+type ProfileQuoteResponse = {
+  id: string;
+  authorId: string;
+  profileId: string;
+  authorName: string;
+  authorAvatar: string;
+  content: string;
+  createdAt: string;
+};
+
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
@@ -168,5 +211,246 @@ export class UsersService {
     });
 
     return user;
+  }
+
+  // ─────────────────────── Public profile ───────────────────────
+
+  /**
+   * Returns a public-facing profile for the given user.
+   * Phone / email visibility is gated by the profile owner's UserSetting.
+   */
+  async getProfile(
+    viewerId: string,
+    profileId: string,
+  ): Promise<PublicProfileResponse> {
+    try {
+      const [user, settings, stat, hobbies] = await Promise.all([
+        this.prisma.client.user.findUnique({
+          where: { id: profileId },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            avatarUrl: true,
+            dob: true,
+            description: true,
+            phoneNo: true,
+            email: true,
+            city: true,
+            favoriteDistricts: true,
+            socials: true,
+            createdAt: true,
+          },
+        }),
+        this.prisma.client.userSetting.findUnique({
+          where: { userId: profileId },
+        }),
+        this.prisma.client.userStat.findUnique({
+          where: { userId: profileId },
+        }),
+        this.prisma.client.userHobby.findMany({
+          where: { userId: profileId },
+          select: { hobbyName: true },
+        }),
+      ]);
+
+      if (!user) throw new NotFoundException('User not found');
+
+      const [viewerFriendIds, profileFriendIds, friendship] = await Promise.all(
+        [
+          this.getFriendIds(viewerId),
+          this.getFriendIds(profileId),
+          this.prisma.client.friendship.findFirst({
+            where: {
+              OR: [
+                { requesterId: viewerId, receiverId: profileId },
+                { requesterId: profileId, receiverId: viewerId },
+              ],
+            },
+          }),
+        ],
+      );
+
+      const isFriend = friendship?.status === 'ACCEPTED';
+      const isPending = friendship?.status === 'PENDING';
+      const mutualFriends = viewerFriendIds.filter((id) =>
+        profileFriendIds.includes(id),
+      ).length;
+
+      // Privacy-gated fields (default PUBLIC when no setting row exists)
+      const showPhone = settings?.showPhone ?? 'PUBLIC';
+      const showEmail = settings?.showEmail ?? 'PUBLIC';
+      const isOwner = viewerId === profileId;
+      const canSeePhone =
+        isOwner ||
+        showPhone === 'PUBLIC' ||
+        (showPhone === 'FRIENDS' && isFriend);
+      const canSeeEmail =
+        isOwner ||
+        showEmail === 'PUBLIC' ||
+        (showEmail === 'FRIENDS' && isFriend);
+
+      return {
+        id: user.id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        avatarURL: user.avatarUrl,
+        hobbies: hobbies.map((h) => h.hobbyName),
+        dob: user.dob.toISOString(),
+        description: user.description ?? '',
+        phoneNo: canSeePhone ? user.phoneNo : null,
+        email: canSeeEmail ? user.email : null,
+        socials: user.socials,
+        city: user.city,
+        favoriteDistricts: user.favoriteDistricts,
+        joinedAt: user.createdAt.toISOString(),
+        friendCount: profileFriendIds.length,
+        sessionCount: stat?.sessionsJoined ?? 0,
+        sessionsHosted: stat?.sessionsHosted ?? 0,
+        isFriend,
+        isPending,
+        mutualFriends,
+        loyaltyScore: stat?.loyaltyScore ?? 100,
+      };
+    } catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to get profile ${profileId}: ${message}`);
+      throw new BadRequestException('Failed to get profile');
+    }
+  }
+
+  private async getFriendIds(userId: string): Promise<string[]> {
+    const friendships = await this.prisma.client.friendship.findMany({
+      where: {
+        OR: [
+          { requesterId: userId, status: 'ACCEPTED' },
+          { receiverId: userId, status: 'ACCEPTED' },
+        ],
+      },
+      select: { requesterId: true, receiverId: true },
+    });
+    return friendships.map((f) =>
+      f.requesterId === userId ? f.receiverId : f.requesterId,
+    );
+  }
+
+  // ─────────────────────── Quotes ───────────────────────
+
+  /** Returns all quotes left on a user's profile, newest first. */
+  async getQuotes(profileId: string): Promise<ProfileQuoteResponse[]> {
+    try {
+      const quotes = await this.prisma.client.quote.findMany({
+        where: { profileId },
+        include: {
+          author: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              avatarUrl: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      return quotes.map((q) => ({
+        id: q.id,
+        authorId: q.authorId,
+        profileId: q.profileId,
+        authorName: `${q.author.firstName} ${q.author.lastName}`.trim(),
+        authorAvatar: q.author.avatarUrl,
+        content: q.content,
+        createdAt: q.createdAt.toISOString(),
+      }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to get quotes for ${profileId}: ${message}`);
+      throw new BadRequestException('Failed to get quotes');
+    }
+  }
+
+  /** Adds a quote to a user's profile wall. Any authenticated user may post. */
+  async addQuote(
+    authorId: string,
+    profileId: string,
+    content: string,
+  ): Promise<ProfileQuoteResponse> {
+    try {
+      const [profileUser, author] = await Promise.all([
+        this.prisma.client.user.findUnique({
+          where: { id: profileId },
+          select: { id: true },
+        }),
+        this.prisma.client.user.findUnique({
+          where: { id: authorId },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            avatarUrl: true,
+          },
+        }),
+      ]);
+
+      if (!profileUser) throw new NotFoundException('User not found');
+      if (!author) throw new NotFoundException('Author not found');
+
+      const quote = await this.prisma.client.quote.create({
+        data: { authorId, profileId, content },
+      });
+
+      return {
+        id: quote.id,
+        authorId: quote.authorId,
+        profileId: quote.profileId,
+        authorName: `${author.firstName} ${author.lastName}`.trim(),
+        authorAvatar: author.avatarUrl,
+        content: quote.content,
+        createdAt: quote.createdAt.toISOString(),
+      };
+    } catch (error) {
+      if (error instanceof NotFoundException) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to add quote: ${message}`);
+      throw new BadRequestException('Failed to add quote');
+    }
+  }
+
+  /**
+   * Deletes a quote.
+   * The quote author, profile owner, and admins are authorised to delete.
+   */
+  async deleteQuote(
+    requesterId: string,
+    quoteId: string,
+    isAdmin: boolean,
+  ): Promise<void> {
+    try {
+      const quote = await this.prisma.client.quote.findUnique({
+        where: { id: quoteId },
+        select: { authorId: true, profileId: true },
+      });
+      if (!quote) throw new NotFoundException('Quote not found');
+
+      const isAuthorised =
+        isAdmin ||
+        quote.authorId === requesterId ||
+        quote.profileId === requesterId;
+      if (!isAuthorised)
+        throw new ForbiddenException('Not authorised to delete this quote');
+
+      await this.prisma.client.quote.delete({ where: { id: quoteId } });
+    } catch (error) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof ForbiddenException
+      )
+        throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to delete quote ${quoteId}: ${message}`);
+      throw new BadRequestException('Failed to delete quote');
+    }
   }
 }

@@ -206,6 +206,8 @@ model User {
   friendsReceived        Friendship[]           @relation("FriendReceiver")
   quotesAuthored         Quote[]                @relation("QuoteAuthor")
   quotesReceived         Quote[]                @relation("QuoteProfile")
+  reportsGiven           UserReport[]           @relation("ReportsMade")
+  reportsReceived        UserReport[]           @relation("ReportsReceived")
   chatMembers            ChatMember[]
   sentMessages           Message[]              @relation("SentMessages")
   readReceipts           MessageReadReceipt[]
@@ -403,6 +405,21 @@ model Quote {
   profile User @relation("QuoteProfile", fields: [profileId], references: [id], onDelete: Cascade)
 
   @@map("quotes")
+}
+
+model UserReport {
+  id         String   @id @default(uuid())
+  reporterId String   @map("reporter_id")
+  reportedId String   @map("reported_id")
+  reason     String
+
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  reporter User @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported User @relation("ReportsReceived", fields: [reportedId], references: [id], onDelete: Cascade)
+
+  @@index([reportedId], map: "idx_user_reports_reported")
+  @@map("user_reports")
 }
 
 // ═══════════════════════════════ 5. Chats & Messages ═══════════════════════════════
