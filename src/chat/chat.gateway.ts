@@ -16,6 +16,7 @@ import type { AuthConfig } from '../common/config';
 import type { JwtPayload } from '../auth/interfaces';
 import { WsJwtGuard } from '../common/ws';
 import { NotificationService } from '../notification/notification.service';
+import { UsersService } from '../users/users.service';
 import { ChatService } from './chat.service';
 import { GetChatHistoryDto, JoinChatDto, SendMessageDto } from './dto';
 import { wsExtractToken } from '../common/ws';
@@ -33,6 +34,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private readonly chatService: ChatService,
     private readonly notificationService: NotificationService,
+    private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
   ) {}
@@ -54,6 +56,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const payload = this.jwtService.verify<JwtPayload>(token, {
         secret: this.config.jwtSecret,
       });
+
+      const user = await this.usersService.findOne(payload.sub);
+      if (!user) {
+        this.logger.warn(
+          `Client ${client.id} rejected: user ${payload.sub} no longer exists`,
+        );
+        client.disconnect();
+        return;
+      }
+
       (client.data as Record<string, unknown>).userId = payload.sub;
       await client.join(`user_${payload.sub}`);
       this.logger.log(

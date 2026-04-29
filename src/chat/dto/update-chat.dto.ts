@@ -1,4 +1,4 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, IsUrl } from 'class-validator';
 
 export class UpdateChatDto {
   @IsOptional()
@@ -6,6 +6,6 @@ export class UpdateChatDto {
   groupName?: string;
 
   @IsOptional()
-  @IsString()
+  @IsUrl()
   groupAvatar?: string;
 }
