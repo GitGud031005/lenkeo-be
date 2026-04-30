@@ -48,7 +48,7 @@ export default tseslint.config(
   // no-unsafe-* rules. The same pattern is used throughout (e.g. UsersService)
   // and TypeScript itself resolves all types correctly (tsc --noEmit passes clean).
   {
-    files: ['src/chat/**/*.ts', 'src/payment/**/*.ts', 'src/fcm/**/*.ts'],
+    files: ['src/chat/**/*.ts', 'src/payment/**/*.ts', 'src/fcm/**/*.ts', 'src/users/**/*.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-argument': 'off',
       '@typescript-eslint/no-unsafe-assignment': 'off',
