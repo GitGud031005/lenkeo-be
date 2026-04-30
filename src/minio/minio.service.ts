@@ -10,6 +10,7 @@ import {
   S3Client,
   HeadBucketCommand,
   CreateBucketCommand,
+  PutBucketPolicyCommand,
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
@@ -74,6 +75,27 @@ export class MinioService implements OnModuleInit {
         } else {
           this.logger.log(`Bucket "${this.config.bucket}" already exists.`);
         }
+        // Ensure bucket has a public-read policy so avatars/media are
+        // directly accessible by browsers without signed URLs.
+        await this.client.send(
+          new PutBucketPolicyCommand({
+            Bucket: this.config.bucket,
+            Policy: JSON.stringify({
+              Version: '2012-10-17',
+              Statement: [
+                {
+                  Effect: 'Allow',
+                  Principal: { AWS: ['*'] },
+                  Action: ['s3:GetObject'],
+                  Resource: [`arn:aws:s3:::${this.config.bucket}/*`],
+                },
+              ],
+            }),
+          }),
+        );
+        this.logger.log(
+          `Public-read policy applied to bucket "${this.config.bucket}".`,
+        );
         return;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
