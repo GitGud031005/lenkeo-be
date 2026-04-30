@@ -126,17 +126,18 @@ export class AuthController {
   ) {
     if (avatar) {
       const objectName = `avatars/${Date.now()}-${avatar.originalname}`;
-      dto.avatarUrl = await this.minioService.upload(
-        objectName,
-        avatar.buffer,
-        avatar.size,
-        avatar.mimetype,
+      dto.avatarUrl = this.minioService.getPublicUrl(
+        await this.minioService.upload(
+          objectName,
+          avatar.buffer,
+          avatar.size,
+          avatar.mimetype,
+        ),
       );
     } else if (dto.avatarUrl) {
       // Google OAuth flow — download the Google CDN avatar and mirror it in MinIO
-      dto.avatarUrl = await this.minioService.downloadAndUpload(
-        dto.avatarUrl,
-        'avatars',
+      dto.avatarUrl = this.minioService.getPublicUrl(
+        await this.minioService.downloadAndUpload(dto.avatarUrl, 'avatars'),
       );
     }
 

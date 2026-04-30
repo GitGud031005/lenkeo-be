@@ -14,6 +14,7 @@ import { authConfig } from '../common/config';
 import type { AuthConfig } from '../common/config';
 import { UpdateUserDto } from './dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { MinioService } from '../minio/minio.service';
 
 type PublicProfileResponse = {
   id: string;
@@ -55,6 +56,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(authConfig.KEY) private readonly config: AuthConfig,
+    private readonly minio: MinioService,
   ) {}
 
   async findAll() {
@@ -294,7 +296,7 @@ export class UsersService {
         id: user.id,
         firstName: user.firstName,
         lastName: user.lastName,
-        avatarURL: user.avatarUrl,
+        avatarURL: this.minio.getPublicUrl(user.avatarUrl),
         hobbies: hobbies.map((h) => h.hobbyName),
         dob: user.dob.toISOString(),
         description: user.description ?? '',
@@ -360,7 +362,7 @@ export class UsersService {
         authorId: q.authorId,
         profileId: q.profileId,
         authorName: `${q.author.firstName} ${q.author.lastName}`.trim(),
-        authorAvatar: q.author.avatarUrl,
+        authorAvatar: this.minio.getPublicUrl(q.author.avatarUrl),
         content: q.content,
         createdAt: q.createdAt.toISOString(),
       }));
@@ -406,7 +408,7 @@ export class UsersService {
         authorId: quote.authorId,
         profileId: quote.profileId,
         authorName: `${author.firstName} ${author.lastName}`.trim(),
-        authorAvatar: author.avatarUrl,
+        authorAvatar: this.minio.getPublicUrl(author.avatarUrl),
         content: quote.content,
         createdAt: quote.createdAt.toISOString(),
       };

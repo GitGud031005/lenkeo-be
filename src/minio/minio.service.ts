@@ -338,6 +338,29 @@ export class MinioService implements OnModuleInit {
    * Delete multiple objects.
    * @throws {BadRequestException} if deletion fails
    */
+  /**
+   * Build the full public URL for an object stored in MinIO/S3.
+   * If the value is already a full URL (starts with http:// or https://), it is
+   * returned unchanged — safe to call on both legacy relative paths and
+   * already-migrated full URLs.
+   */
+  getPublicUrl(objectNameOrUrl: string): string {
+    if (
+      objectNameOrUrl.startsWith('http://') ||
+      objectNameOrUrl.startsWith('https://')
+    ) {
+      return objectNameOrUrl;
+    }
+    const protocol = this.config.useSSL ? 'https' : 'http';
+    const host = this.config.publicEndpoint ?? this.config.endPoint;
+    if (!host) {
+      // AWS S3 virtual-hosted style
+      return `https://${this.config.bucket}.s3.${this.config.region}.amazonaws.com/${objectNameOrUrl}`;
+    }
+    const portSuffix = this.config.port ? `:${this.config.port}` : '';
+    return `${protocol}://${host}${portSuffix}/${this.config.bucket}/${objectNameOrUrl}`;
+  }
+
   async deleteMany(objectNames: string[]): Promise<void> {
     if (objectNames.length === 0) {
       return;
