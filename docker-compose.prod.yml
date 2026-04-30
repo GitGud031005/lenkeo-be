@@ -53,7 +53,17 @@ services:
   nestjs-api-3:
     <<: *api_base
 
-  # ── 3. LOAD BALANCER ──────────────────────────────────────────────────────
+  # ── 3. FRONTEND ───────────────────────────────────────────────────────────
+  # Serves the Vite/React SPA on internal port 80.
+  # TLS termination is handled by nginx — this container is NOT exposed to the host.
+  # FE_IMAGE is injected by the lenkeo-fe CD pipeline.
+  frontend:
+    image: ${FE_IMAGE:-ghcr.io/gitgud031005/lenkeo-fe:latest}
+    restart: always
+    networks:
+      - internal
+
+  # ── 4. LOAD BALANCER ──────────────────────────────────────────────────────
   nginx:
     image: nginx:1.27-alpine
     restart: always
@@ -65,6 +75,8 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       # Uncomment for TLS certificates:
       - /etc/letsencrypt:/etc/letsencrypt:ro
+      # Certbot webroot — used for ACME challenge during renewals
+      - /var/www/certbot:/var/www/certbot:ro
     depends_on:
       nestjs-api-1:
         condition: service_healthy

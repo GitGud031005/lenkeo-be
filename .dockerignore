@@ -8,3 +8,8 @@ docker_data
 .github
 coverage
 *.log
+README.md
+*.md
+test
+**/*.spec.ts
+**/*.e2e-spec.ts
